@@ -71,16 +71,18 @@ function editable(key,row,kind,cls,extra){const d=row.data,on=org&&!ro&&ui.edit[
 if(!on)return h("div",{class:cls},[b,...lines(d[key],key==="header"&&d.map)]);
 return h("div",{class:"card adm stack"},[b,h("p",{class:"note"},"Type freely. Everyone sees the change right away."),
 h("textarea",{"data-k":"t-"+key,"aria-label":"Edit text",rows:key==="format"?14:5,value:d[key],oninput:e=>{d[key]=e.target.value;put(kind)}}),extra])}
-function payCard(){const act=active();
+function payCard(){const act=active(),none=!act.length,edit=org&&ui.edit.pay;
 const file=h("input",{type:"file",accept:"image/*",id:"slip","aria-label":"Payment slip image"});
-return[h("h2",{},"Payment"),h("div",{class:"card stack"},[h("img",{class:"qr",src:qrUrl(),alt:"PromptPay payment QR code"}),
-h("a",{class:"note",href:qrUrl(),download:"mixer-payment.jpg",target:W().qr?"_blank":null,rel:"noopener"},"Save the QR image"),
-org&&h("button",{class:"btn",type:"button",onclick:pickQr},"Replace QR")]),
-editable("pay",ev.week,"week","card"),
-h("h2",{},"Send your payment slip"),h("div",{class:"card stack"},act.length?[
-h("select",{"data-k":"slipfor","aria-label":"Your name",value:"",onchange:e=>{ui.slipFor=e.target.value}},[h("option",{value:""},"Choose your name"),...act.map(s=>h("option",{value:s.id,selected:ui.slipFor===s.id},s.name+(s.paid?" (paid)":s.slip_at?" (slip sent)":"")))]),
-file,h("button",{class:"btn",type:"button",disabled:ui.slipBusy,onclick:()=>sendSlip(file)},ui.slipBusy?"Sending…":"Send slip"),
-h("p",{class:"note"},"Only the organizer can open your slip.")]:h("p",{class:"note"},"Sign up first, then send your slip here."))]}
+const words=editable("pay",ev.week,"week",edit?"card":"ptx");
+return[h("h2",{},"Payment"),h("div",{class:"card pay"},[h("div",{class:"pg"},[
+h("button",{class:"qb",type:"button","aria-label":"Show the payment QR code full size",onclick:bigQr},[h("img",{src:qrUrl(),alt:""}),h("span",{},"Tap to enlarge")]),
+h("div",{},[!edit&&words,saveLink(),org&&h("button",{class:"sm",type:"button",onclick:pickQr},"Replace QR")])]),edit&&words,
+h("div",{class:"slip stack"},[h("b",{},"Send your payment slip"),
+h("select",{"data-k":"slipfor","aria-label":"Your name",value:"",disabled:none,onchange:e=>{ui.slipFor=e.target.value}},[h("option",{value:""},none?"Sign up first, then choose your name":"Choose your name"),...act.map(s=>h("option",{value:s.id,selected:ui.slipFor===s.id},s.name+(s.paid?" (paid)":s.slip_at?" (slip sent)":"")))]),
+h("div",{class:"sr"},[file,h("button",{class:"btn",type:"button",disabled:ui.slipBusy||none,onclick:()=>sendSlip(file)},ui.slipBusy?"Sending…":"Send slip")]),
+h("p",{class:"note"},"Only the organizer can open your slip.")])])]}
+const saveLink=()=>h("a",{class:"note",href:qrUrl(),download:"mixer-payment.jpg",target:W().qr?"_blank":null,rel:"noopener"},"Save the QR image");
+function bigQr(){const d=h("dialog",{class:"dlg"}),x=()=>{d.close();d.remove()};d.append(h("img",{src:qrUrl(),alt:"PromptPay payment QR code",style:"display:block;margin:0 auto 10px;max-height:70vh"}),h("div",{class:"row",style:"align-items:center;justify-content:space-between"},[saveLink(),h("button",{class:"btn",type:"button",onclick:x},"Close")]));document.body.append(d);d.showModal()}
 /* payment QR: the built-in picture, or the one the admin uploaded (admin-only storage) */
 const qrUrl=()=>/^[0-9a-f-]{36}\.jpg$/.test(W().qr||"")?sb.storage.from("mixer-qr").getPublicUrl(W().qr).data.publicUrl:"tennis-payment.jpg";
 function pickQr(){const i=h("input",{type:"file",accept:"image/*",style:"display:none",id:"qrfile"});const old=$("qrfile");if(old)old.remove();i.onchange=()=>{const f=i.files[0];i.remove();if(f)previewQr(f)};document.body.append(i);i.click()}
