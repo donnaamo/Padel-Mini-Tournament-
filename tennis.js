@@ -9,7 +9,7 @@ const DBKIND={week:PADEL?"padel":"week",mini:"mini"}; // each sport has its own 
 if(PADEL)Object.assign(D_WEEK,{header:"Padel Mixer🎾\n🕘Time, Date\n📍Location, Courts\n💲Price/Pax",map:"",max:12,rules:"Please cancel before the deadline. Late cancellations will need to pay the full amount unless a replacement is found.",pay:"Scan with any banking app, then send your slip below.",
 courts:3,courtNames:"3,6,7",times:["","","",""],format:"🎾 MATCH FORMAT & RULES 🎾\n\n* Warm-up: 5 minutes only.\n* 4 rounds with different partners.\n* First to 6 games.\n* 3rd deuce → Golden Point.\n* At 5–5 → 7-point tie-break."});
 const D_MINI={names:Array(16).fill(""),courts:{},
-format:"🎾 MATCH FORMAT & RULES 🎾\n⏰ Arrival: 8:45am.\n\n* Draw your player number via the Roulette App and keep it throughout the session.\n* 5-minute warm-up.\n* 4 rounds with different partners, first to 4 games.\n* 3rd deuce → Golden Point.\n* At 3–3 → 5-point tiebreak.\n\nROUNDS 1–3 | Individual Points\nCollect individual points based on games won. Players will be ranked by total points after Round 3. Tie-break matches will be recorded as 4–3.\n\nROUND 4 | Championship Playoff 🔥\n* Central Court: #1 + #4 🆚 #2 + #3\n* Court: Ranked #5–#8\n* Court: Ranked #9–#12\n* Court: Ranked #13–#16\n\nMake those first 3 rounds count — Top 4 qualify for the Championship Playoff!\nMix. Match. Play. 🎾"};
+format:"🎾 MATCH FORMAT & RULES 🎾\n⏰ Arrival: 8:45am.\n\n* Draw your player number via the Roulette App and keep it throughout the session.\n* 5-minute warm-up.\n* 4 rounds with different partners, first to 4 games.\n* 3rd deuce → Golden Point.\n* At 3–3 → 5-point tiebreak.\n\nROUNDS 1–3 | Individual Points\nCollect individual points based on games won. Players will be ranked by total points after Round 3. Tie-break matches will be recorded as 4–3.\n\nROUND 4 | Championship Playoff 🔥\n* Central Court: #1 + #4 🆚 #2 + #3\n* Court: Ranked #5–#8\n* Court: Ranked #9–#12\n* Court: Ranked #13–#16\n\nMake those first 3 rounds count — Top 4 qualify for the Championship Playoff!\n\n🏆 WINNING TEAM REWARD\nWaived Entry Fee + Prize 🎁\n\nMix. Match. Play. 🎾"};
 /* 16 numbers, 3 rounds: nobody meets the same player twice. Listed in court order 1-4. */
 const COURTS=[1,2,3,4];
 const R=[[[[1,2],[3,4]],[[5,6],[7,8]],[[9,10],[11,12]],[[13,14],[15,16]]],
@@ -71,7 +71,7 @@ async function loadHist(){const{data,error}=await sb.from("tennis_events").selec
 function lines(text,map){const out=[];let ul=null;String(text||"").split("\n").forEach(l=>{const m=l.match(/^\s*[*•-]\s+(.*)/);
 if(m){if(!ul)out.push(ul=h("ul"));ul.append(h("li",{},m[1]));return}ul=null;if(!l.trim())return;
 if(map&&/📍/.test(l)&&/^https:\/\//.test(map))out.push(h("p",{},h("a",{href:map,target:"_blank",rel:"noopener"},l)));
-else if(/^ROUND|MATCH FORMAT/.test(l))out.push(h("h3",{},l));else out.push(h("p",{},l))});return out}
+else if(/^ROUND|MATCH FORMAT|WINNING TEAM/.test(l))out.push(h("h3",{},l));else out.push(h("p",{},l))});return out}
 function editable(key,row,kind,cls,extra){const d=row.data,on=org&&!ro&&ui.edit[key];const b=org&&!ro&&h("button",{class:"sm ed",type:"button",style:cls.includes("hero")?"color:#fff":"",onclick:()=>{ui.edit[key]=!on;render()}},on?"Done":"Edit");
 if(!on)return h("div",{class:cls},[b,...lines(d[key],key==="header"&&d.map)]);
 return h("div",{class:"card adm stack"},[b,h("p",{class:"note"},"Type freely. Everyone sees the change right away."),
