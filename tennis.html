@@ -72,7 +72,7 @@ nav button{font-size:13px;padding:10px 2px}
 .wide{width:100%;font:600 16px inherit;font-family:inherit;padding:9px 10px;border:2px solid var(--blue);border-radius:10px;background:var(--bg);color:var(--ink)}
 .lnk{background:none;border:0;color:var(--mut);font:13px inherit;font-family:inherit;text-decoration:underline;cursor:pointer;padding:12px}
 #ft{text-align:center;padding:12px 0 0}
-.x{text-align:center;margin:0;padding:8px 12px 40px;font-size:13px;color:var(--mut)}.x a{color:var(--blue);display:inline-block;padding:8px 2px}
+.also{text-align:center;margin:0;padding:8px 12px 40px;font-size:13px;color:var(--mut)}.also a{color:var(--blue);display:inline-block;padding:8px 2px}
 .toast{display:none;position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:50;background:var(--navy);color:#fff;border-radius:12px;padding:12px 14px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.3)}
 .dlg{border:0;border-radius:16px;padding:18px;width:min(92vw,360px);background:var(--card);color:var(--ink)}
 .dlg::backdrop{background:rgba(8,25,15,.6)}
@@ -120,7 +120,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 <nav><button data-t="sign">Sign Up</button><button data-t="play">Order of Play</button><button data-t="mini">Mini Tournament</button></nav>
 <main id="m"></main>
 <footer id="ft"></footer>
-<p class="x">Also play padel? <a href="/padel">See Padel Mixer</a></p>
+<p class="also">Also play padel? <a href="/padel">See Padel Mixer</a></p>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
 <script src="tennis-pairing.js"></script>

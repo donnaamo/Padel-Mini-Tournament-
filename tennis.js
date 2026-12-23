@@ -73,16 +73,39 @@ return h("div",{class:"card adm stack"},[b,h("p",{class:"note"},"Type freely. Ev
 h("textarea",{"data-k":"t-"+key,"aria-label":"Edit text",rows:key==="format"?14:5,value:d[key],oninput:e=>{d[key]=e.target.value;put(kind)}}),extra])}
 function payCard(){const act=active();
 const file=h("input",{type:"file",accept:"image/*",id:"slip","aria-label":"Payment slip image"});
-return[h("h2",{},"Payment"),h("div",{class:"card stack"},[h("img",{class:"qr",src:"tennis-payment.jpg",alt:"Thai QR PromptPay payment code, Mrs. Dongmo Wang, account ending 5168-x"}),
-h("a",{class:"note",href:"tennis-payment.jpg",download:"mixer-payment.jpg"},"Save the QR image")]),
+return[h("h2",{},"Payment"),h("div",{class:"card stack"},[h("img",{class:"qr",src:qrUrl(),alt:"PromptPay payment QR code"}),
+h("a",{class:"note",href:qrUrl(),download:"mixer-payment.jpg",target:W().qr?"_blank":null,rel:"noopener"},"Save the QR image"),
+org&&h("button",{class:"btn",type:"button",onclick:pickQr},"Replace QR")]),
 editable("pay",ev.week,"week","card"),
 h("h2",{},"Send your payment slip"),h("div",{class:"card stack"},act.length?[
 h("select",{"data-k":"slipfor","aria-label":"Your name",value:"",onchange:e=>{ui.slipFor=e.target.value}},[h("option",{value:""},"Choose your name"),...act.map(s=>h("option",{value:s.id,selected:ui.slipFor===s.id},s.name+(s.paid?" (paid)":s.slip_at?" (slip sent)":"")))]),
 file,h("button",{class:"btn",type:"button",disabled:ui.slipBusy,onclick:()=>sendSlip(file)},ui.slipBusy?"Sending…":"Send slip"),
 h("p",{class:"note"},"Only the organizer can open your slip.")]:h("p",{class:"note"},"Sign up first, then send your slip here."))]}
-async function shrink(f){const url=URL.createObjectURL(f);try{const im=new Image();await new Promise((ok,no)=>{im.onload=ok;im.onerror=()=>no(new Error("This photo type can't be read. Please send a screenshot of the slip."));im.src=url});
+/* payment QR: the built-in picture, or the one the admin uploaded (admin-only storage) */
+const qrUrl=()=>/^[0-9a-f-]{36}\.jpg$/.test(W().qr||"")?sb.storage.from("mixer-qr").getPublicUrl(W().qr).data.publicUrl:"tennis-payment.jpg";
+function pickQr(){const i=h("input",{type:"file",accept:"image/*",style:"display:none",id:"qrfile"});const old=$("qrfile");if(old)old.remove();i.onchange=()=>{const f=i.files[0];i.remove();if(f)previewQr(f)};document.body.append(i);i.click()}
+async function readQr(blob){ // returns the QR text, "" if unreadable, null if the reader could not load
+if(!window.jsQR)await new Promise(ok=>{const x=h("script",{src:"https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"});x.onload=x.onerror=ok;setTimeout(ok,8000);document.head.append(x)});
+if(!window.jsQR)return null;const u=URL.createObjectURL(blob),im=new Image();try{await new Promise((ok,no)=>{im.onload=ok;im.onerror=no;im.src=u});
+for(const size of[900,600,1300]){const k=Math.min(1,size/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const x=c.getContext("2d");x.drawImage(im,0,0,c.width,c.height);const q=window.jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height);if(q&&q.data)return q.data}return""}catch(e){return""}finally{URL.revokeObjectURL(u)}}
+async function previewQr(f){let b;try{b=await shrink(f,.92)}catch(e){return err("QR not changed",e)}
+const u=URL.createObjectURL(b),other=PADEL?"Tennis Mixer":"Padel Mixer",d=h("dialog",{class:"dlg"}),close=()=>{d.close();d.remove();URL.revokeObjectURL(u)};
+const msg=h("p",{class:"note",role:"status"},"Checking the QR code…"),both=h("input",{type:"checkbox",id:"qrboth",style:"width:22px;height:22px;margin:0;flex:none"});both.checked=true;
+const go=h("button",{class:"btn",type:"button",disabled:true},"Use this QR");
+d.append(h("h2",{},"Replace payment QR"),h("img",{src:u,alt:"New payment QR",style:"max-height:42vh;display:block;margin:0 auto"}),msg,
+h("label",{class:"li",for:"qrboth",style:"flex-wrap:nowrap"},[both,h("span",{},"Also use it for "+other)]),h("div",{class:"row"},[go,h("button",{class:"btn x",type:"button",onclick:close},"Cancel")]));
+document.body.append(d);d.showModal();
+go.onclick=async()=>{go.disabled=true;msg.className="note";msg.textContent="Saving…";try{const name=uuid()+".jpg",up=await sb.storage.from("mixer-qr").upload(name,b,{contentType:"image/jpeg"});if(up.error)throw up.error;
+const row=ev.week;clearTimeout(timers.week);const save=await sb.from("tennis_events").update({data:{...row.data,qr:name},updated_at:iso()}).eq("id",row.id);if(save.error)throw save.error;row.data.qr=name;seq.week++;
+let warn="";if(both.checked){const o=await sb.from("tennis_events").select("*").eq("status","active").eq("kind",PADEL?"week":"padel");const x=o.data&&o.data[0];
+const z=x?await sb.from("tennis_events").update({data:{...x.data,qr:name},updated_at:iso()}).eq("id",x.id):{error:o.error||true};if(z.error)warn=" "+other+" was not changed, so please do it on that page."}
+close();dirty.week=0;render();flash("New QR is live. Scan it now to check the account name."+warn)}catch(e){msg.className="warn";msg.textContent="Not changed: "+(e.message||e);go.disabled=false}};
+const t=await readQr(b);go.disabled=false;
+if(t&&/^000201/.test(t)&&/A00000067701011[1-5]/.test(t)){msg.className="good";msg.textContent="✓ Readable PromptPay QR. Check that the name on it is right."}
+else{msg.className="warn";msg.textContent=t?"This QR is readable, but it isn't a PromptPay payment code.":t===null?"I couldn't check this QR. Scan it with your banking app before using it.":"No readable QR found. Try a sharper or closer picture.";go.textContent="Use anyway"}}
+async function shrink(f,quality){const url=URL.createObjectURL(f);try{const im=new Image();await new Promise((ok,no)=>{im.onload=ok;im.onerror=()=>no(new Error("This photo type can't be read. Please send a screenshot of the slip."));im.src=url});
 const k=Math.min(1,1400/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
-return await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error("Could not read the photo")),"image/jpeg",.8))}finally{URL.revokeObjectURL(url)}}
+return await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error("Could not read the photo")),"image/jpeg",quality||.8))}finally{URL.revokeObjectURL(url)}}
 const uuid=()=>crypto.randomUUID?crypto.randomUUID():"10000000-1000-4000-8000-100000000000".replace(/[018]/g,c=>(+c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>+c/4).toString(16));
 async function sendSlip(inp){const id=ui.slipFor,f=inp.files[0];if(!id)return flash("Choose your name first.");if(!f)return flash("Choose the slip photo first.");
 ui.slipBusy=true;try{const b=await shrink(f);render();const path=id+"/"+uuid()+".jpg";
