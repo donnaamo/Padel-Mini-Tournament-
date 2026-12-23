@@ -292,7 +292,11 @@ function openLogin(){const d=h("dialog",{class:"dlg"}),em=h("input",{type:"email
 const go=h("button",{class:"btn",onclick:async()=>{msg.textContent="Signing in…";const{error}=await sb.auth.signInWithPassword({email:em.value.trim(),password:pw.value});if(error)msg.textContent=error.message;else close()}},"Sign in");pw.onkeydown=e=>{if(e.key==="Enter")go.click()};
 d.append(h("h2",{},"Admin sign in"),h("p",{class:"note"},"One login for Padel Mixer and Tennis Mixer."),em,pw,msg,h("div",{class:"row"},[go,h("button",{class:"btn x",onclick:close},"Cancel")]));document.body.append(d);d.showModal()}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;ui.arm="";ui.sel=null;try{history.replaceState(null,"","#"+tab)}catch(e){}render();scrollTo(0,0)});
-{const t=location.hash.slice(1);if(["sign","play"].concat(PADEL?[]:"mini").includes(t))tab=t;else if(PADEL&&["board","players","hist"].includes(t))location.replace("/padel-mini#"+t)}
+function fromLink(){const t=location.hash.slice(1);
+if(["sign","play"].concat(PADEL?[]:"mini").includes(t))tab=t;
+else if(PADEL&&["board","players","hist"].includes(t))location.replace("/padel-mini#"+t);
+else if(!PADEL&&/tennis-mini/.test(location.pathname))tab="mini"}
+fromLink();addEventListener("hashchange",()=>{fromLink();ui.arm="";render();scrollTo(0,0)});
 setInterval(paint,1000);
 addEventListener("offline",()=>{conn="off";paint()});addEventListener("online",()=>{conn="wait";refresh()});
 render();

@@ -253,7 +253,8 @@ const ft=document.getElementById("ft");ft.replaceChildren();
 if(sb)ft.append(org?h("button",{class:"lnk",onclick:()=>sb.auth.signOut()},"Admin sign out"):h("button",{class:"lnk",onclick:openLogin},"Admin sign in"));
 if(k){const e=m.querySelector('[data-k="'+k+'"]');if(e){e.focus();try{e.setSelectionRange(p,p)}catch(x){}}}}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;try{history.replaceState(null,"","#"+tab)}catch(e){}sure=sureN=sureNew=false;if(tab==="hist")loadHist();render();scrollTo(0,0)});
-{const t=location.hash.slice(1);if(["play","board","players","hist"].includes(t)){tab=t;if(t==="hist")loadHist()}}
+const fromLink=()=>{const t=location.hash.slice(1);if(["play","board","players","hist"].includes(t)){tab=t;if(t==="hist")loadHist()}};
+fromLink();addEventListener("hashchange",()=>{fromLink();render();scrollTo(0,0)});
 render();paint();
 if(!sb){conn="na";paint()}
 else(async()=>{try{await initAuth()}catch(e){}await refresh();subscribe();setInterval(refresh,15000)})();
