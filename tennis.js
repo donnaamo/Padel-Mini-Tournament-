@@ -224,8 +224,9 @@ if(names!==d.roster.map(low).sort().join())m.append(h("div",{class:"card adm"},h
 d.plan.rounds.forEach((r,i)=>{m.append(h("h2",{class:"rh",id:"r"+i},["Round "+(i+1),org?h("input",{class:"wide",style:"width:150px;font-size:14px","data-k":"tm"+i,"aria-label":"Round "+(i+1)+" time",value:d.times[i]||"",placeholder:"Time",oninput:e=>{d.times[i]=e.target.value;put("week")}}):h("small",{},d.times[i]||"")]));
 m.append(h("div",{class:"rest"},[h("strong",{},"Resting players"),...(r.rest.length?r.rest.map(n=>pn(i,n)):[h("span",{class:"note",style:"margin:0"},"Nobody, everyone plays")])]));
 m.append(h("div",{class:"courts"},r.courts.map((c,k)=>h("div",{class:"card court"},[h("div",{class:"ct"},"Court "+cname(k)),h("div",{class:"tm"},[pn(i,c[0][0]),h("span",{class:"amp"},"&"),pn(i,c[0][1])]),h("div",{class:"vs"},"vs"),h("div",{class:"tm"},[pn(i,c[1][0]),h("span",{class:"amp"},"&"),pn(i,c[1][1])])]))))})}
+m.append(h("h2",{},"Match format"),editable("format",ev.week,"week","fmt"));
 m.append(h("h2",{},["Player list",h("small",{},d.roster.length||"")]),h("div",{class:"card"},d.roster.length?d.roster.map((n,i)=>h("div",{class:"li"},[h("span",{class:"n"},i+1),h("b",{},n)])):h("p",{class:"note"},"No players set yet.")));
-m.append(...payCard(),h("h2",{},"Match format"),editable("format",ev.week,"week","fmt"))}
+m.append(...payCard())}
 
 /* ---------- section 3: mini tournament (same formulas as Padel Mixer) ---------- */
 const nm=n=>M().names[n-1]||("Player "+n),crt=(k,d)=>M().courts[k]||d;
