@@ -1,9 +1,12 @@
-/* Tennis Mixer page. Uses the same Supabase project and admin login as Padel Mixer. */
+/* Tennis Mixer page, also used by the Padel Mixer sign-up page (window.MIXER_SPORT="padel"). Uses the same Supabase project and admin login as Padel Mixer. */
 const D_WEEK={header:"Tennis Mixer🎾\n🕘9-11am, Date\n📍Sakolpan, 4 Courts\n💲200/Pax",map:"https://maps.app.goo.gl/pkRVnGR4M1SgYVtn8",max:20,
 rules:"Please cancel before 6pm Wednesday. Late cancellations will need to pay the full amount unless a replacement is found.",
 pay:"200 THB per person. Scan with any banking app, then send your slip below.",
 courts:4,rounds:4,courtNames:"1,2,3,4",times:["9:10 - 9:30","9:35 - 10:00","10:05 - 10:30","10:35 - 11:00"],roster:[],plan:null,
 format:"🎾 MATCH FORMAT & RULES 🎾\n⏰ Arrival: 8:45am.\n\n* 5-minute warm-up.\n* 4 rounds, first to 4 games.\n* 3rd deuce → Golden Point.\n* At 3–3 → 5-point tiebreak.\n* If you finish early, keep playing until all courts finish.\n* 2 new balls provided per court."};
+const PADEL=window.MIXER_SPORT==="padel",BRAND=PADEL?"Padel Mixer":"Tennis Mixer";
+const DBKIND={week:PADEL?"padel":"week",mini:"mini"}; // each sport has its own sign-up list
+if(PADEL)Object.assign(D_WEEK,{header:"Padel Mixer🎾\n🕘Time, Date\n📍Location, Courts\n💲Price/Pax",map:"",max:12,rules:"Please cancel before the deadline. Late cancellations will need to pay the full amount unless a replacement is found.",pay:"Scan with any banking app, then send your slip below."});
 const D_MINI={names:Array(16).fill(""),courts:{},
 format:"🎾 MATCH FORMAT & RULES 🎾\n⏰ Arrival: 8:45am.\n\n* Draw your player number via the Roulette App and keep it throughout the session.\n* 5-minute warm-up.\n* 4 rounds with different partners, first to 4 games.\n* 3rd deuce → Golden Point.\n* At 3–3 → 5-point tiebreak.\n\nROUNDS 1–3 | Individual Points\nCollect individual points based on games won. Players will be ranked by total points after Round 3. Tie-break matches will be recorded as 4–3.\n\nROUND 4 | Championship Playoff 🔥\n* Central Court: #1 + #4 🆚 #2 + #3\n* Court: Ranked #5–#8\n* Court: Ranked #9–#12\n* Court: Ranked #13–#16\n\nMake those first 3 rounds count — Top 4 qualify for the Championship Playoff!\nMix. Match. Play. 🎾"};
 /* 16 numbers, 3 rounds: nobody meets the same player twice. Listed in court order 1-4. */
@@ -36,7 +39,7 @@ timers[kind]=setTimeout(async()=>{const n=dirty[kind];const{error}=await sb.from
 if(error)err("Save failed",error);if(dirty[kind]===n){dirty[kind]=0;seq[kind]++}},now?0:400)}
 function saveScore(k){touched[k]=Date.now();clearTimeout(timers[k]);const id=ev.mini.id;timers[k]=setTimeout(async()=>{const a=scores[k]||[null,null];
 const{error}=await sb.from("tennis_scores").upsert({event_id:id,match_key:k,a:a[0],b:a[1],updated_at:iso()},{onConflict:"event_id,match_key"});if(error)err("Save failed",error)},250)}
-const fill=r=>(r.data=Object.assign(clone(r.kind==="week"?D_WEEK:D_MINI),r.data||{}),r);
+const fill=r=>(r.data=Object.assign(clone(r.kind==="mini"?D_MINI:D_WEEK),r.data||{}),r);
 async function getScores(id){const{data,error}=await sb.from("tennis_scores").select("*").eq("event_id",id);if(error)throw error;const n={};data.forEach(x=>{n[x.match_key]=[x.a,x.b];lastT=Math.max(lastT,Date.parse(x.updated_at)||0)});return n}
 let loading=null,again=false;
 function refresh(){if(!sb)return;if(loading){again=true;return loading}loading=load().finally(()=>{loading=null;if(again){again=false;refresh()}});return loading}
@@ -44,7 +47,7 @@ async function load(){const s0={...seq};try{
 const{data,error}=await sb.from("tennis_events").select("*").eq("status","active");
 if(error){if(/PGRST205|42P01/.test(error.code||"")){setup=true;conn="na";boot=true;render();return}throw error}
 setup=false;
-for(const k of["week","mini"]){const r=data.find(x=>x.kind===k)||null;if(!r){ev[k]=null;continue}lastT=Math.max(lastT,Date.parse(r.updated_at)||0);if((!dirty[k]&&seq[k]===s0[k])||!ev[k]||ev[k].id!==r.id)ev[k]=fill(r)}
+for(const k of["week","mini"]){const r=data.find(x=>x.kind===DBKIND[k]&&!(PADEL&&k==="mini"))||null;if(!r){ev[k]=null;continue}lastT=Math.max(lastT,Date.parse(r.updated_at)||0);if((!dirty[k]&&seq[k]===s0[k])||!ev[k]||ev[k].id!==r.id)ev[k]=fill(r)}
 if(ev.week){let q=sb.from("tennis_signups").select("*").eq("event_id",ev.week.id).order("created_at",{ascending:true});const s=await q;if(s.error)throw s.error;signs=s.data}else signs=[];
 if(!ro){const n=ev.mini?await getScores(ev.mini.id):{};if(!ro){Object.keys(touched).forEach(k=>{if(Date.now()-touched[k]<2500&&scores[k])n[k]=scores[k]});scores=n}}
 if(conn==="off")conn="live";boot=true;render()}catch(e){conn="off";boot=true;render()}}
@@ -54,7 +57,7 @@ async function startEvent(kind,name){const old=ev[kind],now=iso();let d=clone(ki
 if(old){d=kind==="week"?Object.assign(clone(old.data),{roster:[],plan:null}):Object.assign(d,{format:old.data.format});
 clearTimeout(timers[kind]);dirty[kind]=0;
 const{error}=await sb.from("tennis_events").update({status:"archived",ended_at:now,updated_at:now,data:old.data,name:old.name}).eq("id",old.id);if(error)return err("Could not save the old one",error)}
-const{error}=await sb.from("tennis_events").insert({kind,name:name||(kind==="week"?"Tennis Mixer":"Tennis Mixer Mini Tournament"),data:d});
+const{error}=await sb.from("tennis_events").insert({kind:DBKIND[kind],name:name||(kind==="week"?BRAND:"Tennis Mixer Mini Tournament"),data:d});
 if(error)return err("Could not start",error);
 if(kind==="mini"){scores={};touched={};hist=null;sub="play"}ui.arm="";ui.newMini="";await refresh();flash(kind==="week"?"New week started. Update the date at the top.":"New tournament started. The old one is in History.")}
 async function loadHist(){const{data,error}=await sb.from("tennis_events").select("*").eq("kind","mini").eq("status","archived").order("ended_at",{ascending:false});if(error)return err("History",error);hist=data.map(fill);render()}
@@ -71,7 +74,7 @@ h("textarea",{"data-k":"t-"+key,"aria-label":"Edit text",rows:key==="format"?14:
 function payCard(){const act=active();
 const file=h("input",{type:"file",accept:"image/*",id:"slip","aria-label":"Payment slip image"});
 return[h("h2",{},"Payment"),h("div",{class:"card stack"},[h("img",{class:"qr",src:"tennis-payment.jpg",alt:"Thai QR PromptPay payment code, Mrs. Dongmo Wang, account ending 5168-x"}),
-h("a",{class:"note",href:"tennis-payment.jpg",download:"tennis-mixer-payment.jpg"},"Save the QR image")]),
+h("a",{class:"note",href:"tennis-payment.jpg",download:"mixer-payment.jpg"},"Save the QR image")]),
 editable("pay",ev.week,"week","card"),
 h("h2",{},"Send your payment slip"),h("div",{class:"card stack"},act.length?[
 h("select",{"data-k":"slipfor","aria-label":"Your name",value:"",onchange:e=>{ui.slipFor=e.target.value}},[h("option",{value:""},"Choose your name"),...act.map(s=>h("option",{value:s.id,selected:ui.slipFor===s.id},s.name+(s.paid?" (paid)":s.slip_at?" (slip sent)":"")))]),
@@ -115,7 +118,7 @@ m.append(h("h2",{},["Waiting list",h("small",{},wait.length||"")]),h("div",{clas
 m.append(...payCard());
 if(!org)return;const gone=signs.filter(s=>s.cancelled_at);
 if(gone.length)m.append(h("h2",{},"Cancelled (only you see this)"),h("div",{class:"card"},gone.map(s=>h("div",{class:"li"},[h("b",{},s.name),h("span",{class:"note"},new Date(s.cancelled_at).toLocaleString([],{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}))]))));
-m.append(h("h2",{},"Next week"),h("div",{class:"card adm stack"},[h("p",{class:"note"},"Clears the sign-up list and order of play for a fresh week. Your texts, limit and courts stay."),sure("week","Start a new week","Tap again to start fresh",()=>startEvent("week"))]))}
+m.append(h("h2",{},"Next week"),h("div",{class:"card adm stack"},[h("p",{class:"note"},PADEL?"Clears the sign-up list for a fresh week. Your texts and player limit stay.":"Clears the sign-up list and order of play for a fresh week. Your texts, limit and courts stay."),sure("week","Start a new week","Tap again to start fresh",()=>startEvent("week"))]))}
 
 /* ---------- section 2: order of play ---------- */
 const find=n=>pdb.find(p=>low(p.name)===low(n));
@@ -239,7 +242,7 @@ function render(){const a=document.activeElement,k=a&&a.getAttribute&&a.getAttri
 const slip=$("slip"),keep=slip&&slip.files.length?slip:null;
 const m=h("div"),kind=tab==="mini"?"mini":"week";
 $("ttl").textContent={sign:"SIGN UP",play:"ORDER OF PLAY",mini:"MINI TOURNAMENT"}[tab];$("tn").textContent=tab==="mini"&&(ro||ev.mini)?(ro||ev.mini).name:"";
-if(!sb||setup)m.append(h("div",{class:"card"},[h("b",{},"Almost ready"),h("p",{class:"note"},"The tennis tables are not in the database yet.")]));
+if(!sb||setup)m.append(h("div",{class:"card"},[h("b",{},"Almost ready"),h("p",{class:"note"},"The sign-up tables are not in the database yet.")]));
 else if(!boot)m.append(h("p",{class:"note"},"Loading…"));
 else if(!ev[kind]&&!(kind==="mini"&&ro))m.append(h("div",{class:"card stack"},[h("b",{},conn==="off"?"Can't load right now. Trying again…":"Nothing is open yet"),org&&conn!=="off"&&h("button",{class:"btn",onclick:()=>startEvent(kind)},"Start now")]));
 else({sign:vSign,play:vPlay,mini:vMini})[tab](m);
@@ -250,9 +253,9 @@ $("ft").replaceChildren(sb?h("button",{class:"lnk",onclick:org?()=>sb.auth.signO
 if(k){const e=$("m").querySelector('[data-k="'+k+'"]');if(e&&e!==document.activeElement){e.focus({preventScroll:true});try{e.setSelectionRange(p,q)}catch(x){}}}paint()}
 function openLogin(){const d=h("dialog",{class:"dlg"}),em=h("input",{type:"email",placeholder:"Admin email",autocomplete:"username","aria-label":"Admin email"}),pw=h("input",{type:"password",placeholder:"Password",autocomplete:"current-password","aria-label":"Password"}),msg=h("p",{class:"note"}),close=()=>{d.close();d.remove()};
 const go=h("button",{class:"btn",onclick:async()=>{msg.textContent="Signing in…";const{error}=await sb.auth.signInWithPassword({email:em.value.trim(),password:pw.value});if(error)msg.textContent=error.message;else close()}},"Sign in");pw.onkeydown=e=>{if(e.key==="Enter")go.click()};
-d.append(h("h2",{},"Admin sign in"),h("p",{class:"note"},"Same login as Padel Mixer."),em,pw,msg,h("div",{class:"row"},[go,h("button",{class:"btn x",onclick:close},"Cancel")]));document.body.append(d);d.showModal()}
+d.append(h("h2",{},"Admin sign in"),h("p",{class:"note"},"One login for Padel Mixer and Tennis Mixer."),em,pw,msg,h("div",{class:"row"},[go,h("button",{class:"btn x",onclick:close},"Cancel")]));document.body.append(d);d.showModal()}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;ui.arm="";ui.sel=null;try{history.replaceState(null,"","#"+tab)}catch(e){}render();scrollTo(0,0)});
-{const t=location.hash.slice(1);if(["sign","play","mini"].includes(t))tab=t}
+{const t=location.hash.slice(1);if(!PADEL&&["sign","play","mini"].includes(t))tab=t}
 setInterval(paint,1000);
 addEventListener("offline",()=>{conn="off";paint()});addEventListener("online",()=>{conn="wait";refresh()});
 render();
