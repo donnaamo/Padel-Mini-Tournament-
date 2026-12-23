@@ -1,0 +1,265 @@
+/* Tennis Mixer page. Uses the same Supabase project and admin login as Padel Mixer. */
+const D_WEEK={header:"Tennis Mixer🎾\n🕘9-11am, Date\n📍Sakolpan, 4 Courts\n💲200/Pax",map:"https://maps.app.goo.gl/pkRVnGR4M1SgYVtn8",max:20,
+rules:"Please cancel before 6pm Wednesday. Late cancellations will need to pay the full amount unless a replacement is found.",
+pay:"200 THB per person. Scan with any banking app, then send your slip below.",
+courts:4,rounds:4,courtNames:"1,2,3,4",times:["9:10 - 9:30","9:35 - 10:00","10:05 - 10:30","10:35 - 11:00"],roster:[],plan:null,
+format:"🎾 MATCH FORMAT & RULES 🎾\n⏰ Arrival: 8:45am.\n\n* 5-minute warm-up.\n* 4 rounds, first to 4 games.\n* 3rd deuce → Golden Point.\n* At 3–3 → 5-point tiebreak.\n* If you finish early, keep playing until all courts finish.\n* 2 new balls provided per court."};
+const D_MINI={names:Array(16).fill(""),courts:{},
+format:"🎾 MATCH FORMAT & RULES 🎾\n⏰ Arrival: 8:45am.\n\n* Draw your player number via the Roulette App and keep it throughout the session.\n* 5-minute warm-up.\n* 4 rounds with different partners, first to 4 games.\n* 3rd deuce → Golden Point.\n* At 3–3 → 5-point tiebreak.\n\nROUNDS 1–3 | Individual Points\nCollect individual points based on games won. Players will be ranked by total points after Round 3. Tie-break matches will be recorded as 4–3.\n\nROUND 4 | Championship Playoff 🔥\n* Central Court: #1 + #4 🆚 #2 + #3\n* Court: Ranked #5–#8\n* Court: Ranked #9–#12\n* Court: Ranked #13–#16\n\nMake those first 3 rounds count — Top 4 qualify for the Championship Playoff!\nMix. Match. Play. 🎾"};
+/* 16 numbers, 3 rounds: nobody meets the same player twice. Listed in court order 1-4. */
+const COURTS=[1,2,3,4];
+const R=[[[[1,2],[3,4]],[[5,6],[7,8]],[[9,10],[11,12]],[[13,14],[15,16]]],
+[[[1,5],[9,13]],[[2,6],[10,14]],[[4,8],[12,16]],[[3,7],[11,15]]],
+[[[2,7],[12,13]],[[4,5],[10,15]],[[1,6],[11,16]],[[3,8],[9,14]]]];
+const CFG=window.PADEL_CONFIG||{};
+const sb=window.supabase&&CFG.SUPABASE_URL?window.supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_ANON_KEY):null;
+const $=id=>document.getElementById(id),iso=()=>new Date().toISOString(),clone=x=>JSON.parse(JSON.stringify(x));
+let org=false,tab="sign",sub="play",conn="wait",lastT=0,boot=false,setup=false,toastT;
+let ev={week:null,mini:null},hist=null,ro=null,signs=[],scores={},pdb=[],sync=null,tokens={};
+let dirty={},seq={week:0,mini:0},timers={},touched={},ui={edit:{},arm:"",name:"",newMini:"",msg:"",busy:false,sel:null,slipFor:"",slipBusy:false};
+try{tokens=JSON.parse(localStorage.getItem("tennis-signups")||"{}")}catch(e){}
+const W=()=>ev.week&&ev.week.data,M=()=>(ro||ev.mini||{data:D_MINI}).data;
+const ed=()=>org&&!ro&&!!ev.mini;
+const low=s=>String(s||"").trim().replace(/\s+/g," ").toLowerCase();
+const num=v=>(v===""||v==null||isNaN(+v))?null:+v;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,Math.round(+v)||a));
+function h(t,a,c){const e=document.createElement(t);for(const k in(a||{})){const v=a[k];if(v==null||v===false)continue;if(k==="class")e.className=v;else if(k.startsWith("on"))e[k]=v;else if(k==="value"&&t!=="option")e.value=v;else e.setAttribute(k,v===true?"":v)}
+[].concat(c==null?[]:c).forEach(x=>{if(x!=null&&x!==false)e.append(x&&x.nodeType?x:document.createTextNode(x))});return e}
+function flash(m){let t=$("toast");if(!t){t=h("div",{id:"toast",class:"toast",role:"status"});document.body.append(t)}t.textContent=m;t.style.display="block";clearTimeout(toastT);toastT=setTimeout(()=>t.style.display="none",5000)}
+const err=(p,e)=>flash(p+": "+(e.message||e));
+/* two-tap confirmation */
+function sure(key,label,again,fn,cls){return h("button",{class:cls||"btn",type:"button","aria-label":label==="✕"&&ui.arm!==key?"Remove":null,onclick:()=>{if(ui.arm!==key){ui.arm=key;render();return}ui.arm="";fn()}},ui.arm===key?again:label)}
+
+/* ---------- data ---------- */
+function put(kind,now){if(!ev[kind])return;dirty[kind]=(dirty[kind]||0)+1;seq[kind]++;clearTimeout(timers[kind]);const row=ev[kind];
+timers[kind]=setTimeout(async()=>{const n=dirty[kind];const{error}=await sb.from("tennis_events").update({data:row.data,name:row.name,updated_at:iso()}).eq("id",row.id);
+if(error)err("Save failed",error);if(dirty[kind]===n){dirty[kind]=0;seq[kind]++}},now?0:400)}
+function saveScore(k){touched[k]=Date.now();clearTimeout(timers[k]);const id=ev.mini.id;timers[k]=setTimeout(async()=>{const a=scores[k]||[null,null];
+const{error}=await sb.from("tennis_scores").upsert({event_id:id,match_key:k,a:a[0],b:a[1],updated_at:iso()},{onConflict:"event_id,match_key"});if(error)err("Save failed",error)},250)}
+const fill=r=>(r.data=Object.assign(clone(r.kind==="week"?D_WEEK:D_MINI),r.data||{}),r);
+async function getScores(id){const{data,error}=await sb.from("tennis_scores").select("*").eq("event_id",id);if(error)throw error;const n={};data.forEach(x=>{n[x.match_key]=[x.a,x.b];lastT=Math.max(lastT,Date.parse(x.updated_at)||0)});return n}
+let loading=null,again=false;
+function refresh(){if(!sb)return;if(loading){again=true;return loading}loading=load().finally(()=>{loading=null;if(again){again=false;refresh()}});return loading}
+async function load(){const s0={...seq};try{
+const{data,error}=await sb.from("tennis_events").select("*").eq("status","active");
+if(error){if(/PGRST205|42P01/.test(error.code||"")){setup=true;conn="na";boot=true;render();return}throw error}
+setup=false;
+for(const k of["week","mini"]){const r=data.find(x=>x.kind===k)||null;if(!r){ev[k]=null;continue}lastT=Math.max(lastT,Date.parse(r.updated_at)||0);if((!dirty[k]&&seq[k]===s0[k])||!ev[k]||ev[k].id!==r.id)ev[k]=fill(r)}
+if(ev.week){let q=sb.from("tennis_signups").select("*").eq("event_id",ev.week.id).order("created_at",{ascending:true});const s=await q;if(s.error)throw s.error;signs=s.data}else signs=[];
+if(!ro){const n=ev.mini?await getScores(ev.mini.id):{};if(!ro){Object.keys(touched).forEach(k=>{if(Date.now()-touched[k]<2500&&scores[k])n[k]=scores[k]});scores=n}}
+if(conn==="off")conn="live";boot=true;render()}catch(e){conn="off";boot=true;render()}}
+async function loadAdmin(){if(!org)return;const a=await sb.from("tennis_players").select("*").order("name",{ascending:true});if(!a.error)pdb=a.data;
+const b=await sb.from("tennis_secrets").select("*").eq("key","sheet_sync");if(!b.error)sync=b.data[0]||null;render()}
+async function startEvent(kind,name){const old=ev[kind],now=iso();let d=clone(kind==="week"?D_WEEK:D_MINI);
+if(old){d=kind==="week"?Object.assign(clone(old.data),{roster:[],plan:null}):Object.assign(d,{format:old.data.format});
+clearTimeout(timers[kind]);dirty[kind]=0;
+const{error}=await sb.from("tennis_events").update({status:"archived",ended_at:now,updated_at:now,data:old.data,name:old.name}).eq("id",old.id);if(error)return err("Could not save the old one",error)}
+const{error}=await sb.from("tennis_events").insert({kind,name:name||(kind==="week"?"Tennis Mixer":"Tennis Mixer Mini Tournament"),data:d});
+if(error)return err("Could not start",error);
+if(kind==="mini"){scores={};touched={};hist=null;sub="play"}ui.arm="";ui.newMini="";await refresh();flash(kind==="week"?"New week started. Update the date at the top.":"New tournament started. The old one is in History.")}
+async function loadHist(){const{data,error}=await sb.from("tennis_events").select("*").eq("kind","mini").eq("status","archived").order("ended_at",{ascending:false});if(error)return err("History",error);hist=data.map(fill);render()}
+
+/* ---------- shared pieces ---------- */
+function lines(text,map){const out=[];let ul=null;String(text||"").split("\n").forEach(l=>{const m=l.match(/^\s*[*•-]\s+(.*)/);
+if(m){if(!ul)out.push(ul=h("ul"));ul.append(h("li",{},m[1]));return}ul=null;if(!l.trim())return;
+if(map&&/📍/.test(l)&&/^https:\/\//.test(map))out.push(h("p",{},h("a",{href:map,target:"_blank",rel:"noopener"},l)));
+else if(/^ROUND|MATCH FORMAT/.test(l))out.push(h("h3",{},l));else out.push(h("p",{},l))});return out}
+function editable(key,row,kind,cls,extra){const d=row.data,on=org&&!ro&&ui.edit[key];const b=org&&!ro&&h("button",{class:"sm ed",type:"button",style:cls.includes("hero")?"color:#fff":"",onclick:()=>{ui.edit[key]=!on;render()}},on?"Done":"Edit");
+if(!on)return h("div",{class:cls},[b,...lines(d[key],key==="header"&&d.map)]);
+return h("div",{class:"card adm stack"},[b,h("p",{class:"note"},"Type freely. Everyone sees the change right away."),
+h("textarea",{"data-k":"t-"+key,"aria-label":"Edit text",rows:key==="format"?14:5,value:d[key],oninput:e=>{d[key]=e.target.value;put(kind)}}),extra])}
+function payCard(){const act=active();
+const file=h("input",{type:"file",accept:"image/*",id:"slip","aria-label":"Payment slip image"});
+return[h("h2",{},"Payment"),h("div",{class:"card stack"},[h("img",{class:"qr",src:"tennis-payment.jpg",alt:"Thai QR PromptPay payment code, Mrs. Dongmo Wang, account ending 5168-x"}),
+h("a",{class:"note",href:"tennis-payment.jpg",download:"tennis-mixer-payment.jpg"},"Save the QR image")]),
+editable("pay",ev.week,"week","card"),
+h("h2",{},"Send your payment slip"),h("div",{class:"card stack"},act.length?[
+h("select",{"data-k":"slipfor","aria-label":"Your name",value:"",onchange:e=>{ui.slipFor=e.target.value}},[h("option",{value:""},"Choose your name"),...act.map(s=>h("option",{value:s.id,selected:ui.slipFor===s.id},s.name+(s.paid?" (paid)":s.slip_at?" (slip sent)":"")))]),
+file,h("button",{class:"btn",type:"button",disabled:ui.slipBusy,onclick:()=>sendSlip(file)},ui.slipBusy?"Sending…":"Send slip"),
+h("p",{class:"note"},"Only the organizer can open your slip.")]:h("p",{class:"note"},"Sign up first, then send your slip here."))]}
+async function shrink(f){const url=URL.createObjectURL(f);try{const im=new Image();await new Promise((ok,no)=>{im.onload=ok;im.onerror=()=>no(new Error("This photo type can't be read. Please send a screenshot of the slip."));im.src=url});
+const k=Math.min(1,1400/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+return await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error("Could not read the photo")),"image/jpeg",.8))}finally{URL.revokeObjectURL(url)}}
+const uuid=()=>crypto.randomUUID?crypto.randomUUID():"10000000-1000-4000-8000-100000000000".replace(/[018]/g,c=>(+c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>+c/4).toString(16));
+async function sendSlip(inp){const id=ui.slipFor,f=inp.files[0];if(!id)return flash("Choose your name first.");if(!f)return flash("Choose the slip photo first.");
+ui.slipBusy=true;try{const b=await shrink(f);render();const path=id+"/"+uuid()+".jpg";
+const u=await sb.storage.from("tennis-slips").upload(path,b,{contentType:"image/jpeg"});if(u.error)throw new Error("Upload refused. Each name can send up to 3 slips.");
+const r=await sb.rpc("tennis_submit_slip",{p_id:id,p_path:path});if(r.error)throw r.error;ui.slipFor="";inp.value="";flash("Slip sent. Thank you!");await refresh()}catch(e){err("Slip not sent",e)}ui.slipBusy=false;render()}
+
+/* ---------- section 1: sign up ---------- */
+const active=()=>signs.filter(s=>!s.cancelled_at);
+const cap=()=>Math.max(1,+W().max||1);
+async function join(){const n=ui.name.trim();if(!n)return flash("Type your name first.");const wait=active().length>=cap();
+const{data,error}=await sb.rpc("tennis_signup",{p_event:ev.week.id,p_name:n});if(error)return flash(error.message);
+if(data){tokens[data.id]=data.token;try{localStorage.setItem("tennis-signups",JSON.stringify(tokens))}catch(e){}}
+ui.name="";ui.slipFor=org?"":data.id;await refresh();flash(wait?n+" is on the waiting list.":n+" is signed up. See you on court!")}
+async function setSign(id,o){const{error}=await sb.from("tennis_signups").update(o).eq("id",id);if(error)err("Save failed",error);await refresh()}
+async function viewSlip(s){const a=await sb.from("tennis_signup_private").select("slip_path").eq("signup_id",s.id);const p=a.data&&a.data[0]&&a.data[0].slip_path;if(!p)return flash("No slip found.");
+const u=await sb.storage.from("tennis-slips").createSignedUrl(p,300);if(u.error)return err("Could not open slip",u.error);
+const d=h("dialog",{class:"dlg"});const x=()=>{d.close();d.remove()};d.append(h("h2",{},s.name),h("img",{src:u.data.signedUrl,alt:"Payment slip from "+s.name}),h("div",{class:"row"},[h("button",{class:"btn",onclick:()=>{x();setSign(s.id,{paid:true})}},"Mark as paid"),h("button",{class:"btn x",onclick:x},"Close")]));document.body.append(d);d.showModal()}
+function signRow(s,i){const mine=tokens[s.id];return h("div",{class:"li"},[h("span",{class:"n"},i+1),h("b",{},s.name),
+s.paid?!org&&h("em",{class:"bd ok"},"Paid"):s.slip_at&&!org&&h("em",{class:"bd p"},"Slip sent"),
+org&&s.slip_at&&h("button",{class:"sm",onclick:()=>viewSlip(s)},"View slip"),
+org&&h("button",{class:"sm"+(s.paid?" on":""),"aria-pressed":String(s.paid),onclick:()=>setSign(s.id,{paid:!s.paid})},s.paid?"Paid ✓":"Mark paid"),
+(org||mine)&&sure("rm"+s.id,org?"✕":"Cancel","Tap again to "+(org?"remove":"cancel"),async()=>{
+if(org)return setSign(s.id,{cancelled_at:iso()});const{error}=await sb.rpc("tennis_cancel",{p_id:s.id,p_token:mine});if(error)return flash(error.message);delete tokens[s.id];await refresh();flash("You're off the list. Late cancellations still pay unless a replacement is found.")},"sm")])}
+function vSign(m){const d=W(),a=active(),c=cap(),main=a.slice(0,c),wait=a.slice(c),full=a.length>=c;
+m.append(editable("header",ev.week,"week","hero",h("label",{class:"note"},["Google Maps link for the 📍 line",h("input",{class:"wide","data-k":"map",value:d.map,oninput:e=>{d.map=e.target.value.trim();put("week")}})])));
+m.append(h("h2",{},"Signup"),editable("rules",ev.week,"week","card"));
+m.append(h("div",{class:"card stack"},[h("input",{class:"wide","data-k":"nm",placeholder:"Your name",maxlength:40,"aria-label":"Your name",autocomplete:"name",value:ui.name,oninput:e=>{ui.name=e.target.value},onkeydown:e=>{if(e.key==="Enter")join()}}),
+h("button",{class:"btn",style:"width:100%",onclick:join},full?"Join the waiting list":"Sign up"),full&&h("p",{class:"note"},"The list is full. If someone cancels, the first person waiting moves up automatically.")]));
+m.append(h("h2",{},["Players",h("small",{},main.length+" / "+c),org&&h("span",{class:"org"},"Admin")]));
+if(org)m.append(h("div",{class:"card adm f"},[h("label",{},["Player limit",h("input",{class:"wide",type:"number",min:1,max:100,"data-k":"max",value:d.max,oninput:e=>{const v=num(e.target.value);if(v>0){d.max=clamp(v,1,100);put("week")}},onchange:()=>render()})]),h("label",{},["Paid",h("div",{style:"font-size:22px;color:var(--ink);padding-top:8px"},main.filter(s=>s.paid).length+" / "+main.length)])]));
+m.append(h("div",{class:"card"},main.length?main.map(signRow):h("p",{class:"note"},"No one yet. Be the first!")));
+m.append(h("h2",{},["Waiting list",h("small",{},wait.length||"")]),h("div",{class:"card"},wait.length?wait.map(signRow):h("p",{class:"note"},"No one waiting.")));
+m.append(...payCard());
+if(!org)return;const gone=signs.filter(s=>s.cancelled_at);
+if(gone.length)m.append(h("h2",{},"Cancelled (only you see this)"),h("div",{class:"card"},gone.map(s=>h("div",{class:"li"},[h("b",{},s.name),h("span",{class:"note"},new Date(s.cancelled_at).toLocaleString([],{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}))]))));
+m.append(h("h2",{},"Next week"),h("div",{class:"card adm stack"},[h("p",{class:"note"},"Clears the sign-up list and order of play for a fresh week. Your texts, limit and courts stay."),sure("week","Start a new week","Tap again to start fresh",()=>startEvent("week"))]))}
+
+/* ---------- section 2: order of play ---------- */
+const find=n=>pdb.find(p=>low(p.name)===low(n));
+function roster(){return W().roster.map(n=>{const p=find(n);return{name:n,gender:p&&p.gender,level:p&&p.level!=null?+p.level:null,src:p&&p.source}})}
+function parse(t){const seen={};return t.split("\n").map(x=>x.replace(/^\s*\d+\s*[.)\-:]\s*/,"").replace(/^\s*[*•]\s*/,"").trim().replace(/\s+/g," ")).filter(x=>x&&!seen[low(x)]&&(seen[low(x)]=1))}
+let rosterText=null;
+function useNames(list){W().roster=list.map(n=>{const p=find(n);return p?p.name:n});rosterText=W().roster.join("\n");put("week");render()}
+async function setPlayer(n,o){const p=find(n)||{name:n,gender:null,level:null,source:"page"};Object.assign(p,o);if(!find(n))pdb.push(p);render();
+const{error}=await sb.from("tennis_players").upsert({name:p.name,gender:p.gender,level:p.level,source:p.source||"page",updated_at:iso()},{onConflict:"name"});if(error)err("Save failed",error)}
+function make(){const ps=roster(),d=W();if(ps.length<4)return flash("Add at least 4 players.");if(ps.some(p=>!p.gender||p.level==null))return flash("Set gender and level for the highlighted players first.");
+ui.busy=true;ui.sel=null;render();setTimeout(()=>{try{d.plan=TennisPairing.build(ps,clamp(d.courts,1,12),clamp(d.rounds,1,8));put("week",true);flash("Order of play is ready and live.")}catch(e){err("Could not build",e)}ui.busy=false;render();const x=$("r0");if(x)x.scrollIntoView({behavior:"smooth"})},60)}
+const cname=i=>{const a=String(W().courtNames||"").split(",").map(x=>x.trim()).filter(Boolean);return a[i]||String(i+1)};
+function swap(r,n){const s=ui.sel;if(!s||s.r!==r){ui.sel={r,n};return render()}ui.sel=null;if(s.n!==n){const q=W().plan.rounds[r],f=x=>x===n?s.n:x===s.n?n:x;q.rest=q.rest.map(f);q.courts=q.courts.map(c=>c.map(t=>t.map(f)));put("week")}render()}
+function pn(r,n){return org?h("button",{class:"pn"+(ui.sel&&ui.sel.r===r&&ui.sel.n===n?" sel":""),onclick:()=>swap(r,n)},n):h("span",{class:"pn"},n)}
+function report(){const d=W(),ps=roster(),c=TennisPairing.check(d.plan,ps),L=(ok,t)=>h("li",{class:ok?"good":ok===null?"":"warn"},(ok?"✓ ":ok===null?"• ":"! ")+t);
+return h("div",{class:"card adm"},[h("div",{class:"ct"},"Rule check (only you see this)"),h("ul",{style:"list-style:none;padding:0;margin:0;font-size:14px;line-height:1.7"},[
+L(!c.partners.length,c.partners.length?"Repeat partners: "+c.partners.join(", "):"No repeat partners"),
+L(!c.opponents.length,c.opponents.length?"Meet as opponents twice: "+c.opponents.join(", "):"Nobody faces the same opponent twice"),
+L(c.maxDiff<=1,"Biggest team level gap: "+c.maxDiff),
+c.women>4&&L(c.womens.length>0,c.womens.length?"Women's doubles in round "+c.womens.join(", "):"No women's doubles round"),
+c.uneven>0&&L(false,c.uneven+" match"+(c.uneven>1?"es have":" has")+" an uneven men/women split"),
+c.restMax>0&&L(c.restMax-c.restMin<=1,c.restMin===c.restMax?"Everyone rests "+c.restMax+"×":"Everyone rests "+c.restMin+" or "+c.restMax+" times"),
+L(!c.courtRepeats||null,c.courtRepeats?c.allDiffCourts+" of "+c.total+" players get a different court every round; the rest repeat one":"Everyone gets a different court every round")]),
+h("p",{class:"note"},"To change a pairing by hand, tap one player and then another in the same round. They swap places.")])}
+function vPlayAdmin(m){const d=W(),ps=roster(),bad=ps.filter(p=>!p.gender||p.level==null),extra=ps.length%4,use=Math.min(d.courts,Math.floor(ps.length/4));
+if(rosterText==null||(document.activeElement||{}).id!=="ros"&&parse(rosterText).join()!==d.roster.join())rosterText=d.roster.join("\n");
+m.append(h("div",{class:"card adm stack"},[h("div",{class:"ct"},"Set up this week"),
+h("div",{class:"f"},[h("label",{},["Courts",h("input",{class:"wide",type:"number",min:1,max:12,"data-k":"crt",value:d.courts,oninput:e=>{const v=num(e.target.value);if(v>0){d.courts=clamp(v,1,12);put("week")}},onchange:()=>render()})]),
+h("label",{},["Rounds",h("input",{class:"wide",type:"number",min:1,max:8,"data-k":"rnd",value:d.rounds,oninput:e=>{const v=num(e.target.value);if(v>0){d.rounds=clamp(v,1,8);put("week")}},onchange:()=>render()})]),
+h("label",{},["Court numbers",h("input",{class:"wide","data-k":"cn",value:d.courtNames,placeholder:"1,2,3,4",oninput:e=>{d.courtNames=e.target.value;put("week")},onchange:()=>render()})])]),
+h("label",{class:"note"},["Final players, one name per line",h("textarea",{id:"ros","data-k":"ros",rows:10,value:rosterText,placeholder:"Donna\nJay\nLenny",oninput:e=>{rosterText=e.target.value;d.roster=parse(rosterText).map(n=>(find(n)||{name:n}).name);put("week")},onchange:()=>render()})]),
+h("button",{class:"btn x",onclick:()=>useNames(active().slice(0,cap()).map(s=>s.name))},"Copy names from the sign-up list"),
+h("p",{class:"note"},ps.length?ps.length+" players: "+4*use+" play and "+(ps.length-4*use)+" rest each round"+(use<d.courts?" (only "+use+" of "+d.courts+" courts can be filled)":""):"Add the names, then tap the button below."),
+bad.length>0&&h("div",{},[h("b",{class:"warn"},"Not in your player database yet:"),...bad.map(p=>h("div",{class:"li"},[h("b",{},p.name),
+h("select",{style:"width:110px","aria-label":"Gender of "+p.name,onchange:e=>setPlayer(p.name,{gender:e.target.value||null})},[["","Gender"],["F","Woman"],["M","Man"]].map(o=>h("option",{value:o[0],selected:(p.gender||"")===o[0]},o[1]))),
+h("select",{style:"width:100px","aria-label":"Level of "+p.name,onchange:e=>setPlayer(p.name,{level:e.target.value?+e.target.value:null})},["",2,2.5,3,3.5,4,4.5,5,5.5,6].map(v=>h("option",{value:v,selected:p.level!=null&&p.level===v},v===""?"Level":String(v))))]))]),
+h("button",{class:"btn",style:"width:100%;padding:14px",disabled:ui.busy,onclick:make},ui.busy?"Working out the best pairings…":d.plan?"Make a new order of play":"Create order of play")]));
+m.append(h("details",{class:"card adm",open:ui.det,ontoggle:e=>{ui.det=e.target.open}},[h("summary",{},"Player database: "+pdb.length+" players"+(sync&&sync.updated_at?", synced "+new Date(sync.updated_at).toLocaleString([],{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):", Google Sheet not connected yet")),
+h("div",{class:"stack",style:"padding-top:10px"},[h("ol",{class:"note"},["Open your Tennis Player Database sheet, then Extensions → Apps Script.","Delete what is there, paste the script below and press Save.","Choose “setup” at the top, press Run and allow access.","Done. Every change in the sheet now reaches this page by itself. Birthdays are not sent."].map(x=>h("li",{},x))),
+sync&&h("button",{class:"btn",onclick:async()=>{try{await navigator.clipboard.writeText(script());flash("Script copied.")}catch(e){flash("Select the script text and copy it.")}}},"Copy script"),sync&&h("p",{class:"note"},"Keep this script private: it holds your sync code."),sync&&h("pre",{},script())])]));}
+function script(){return `const URL_ = ${JSON.stringify(CFG.SUPABASE_URL+"/rest/v1/rpc/tennis_sync_players")};
+const KEY_ = ${JSON.stringify(CFG.SUPABASE_ANON_KEY)};
+const CODE_ = ${JSON.stringify(sync?sync.value:"")};
+
+function setup() {
+  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('sync').forSpreadsheet(SpreadsheetApp.getActive()).onChange().create();
+  ScriptApp.newTrigger('sync').timeBased().everyHours(6).create();
+  sync();
+}
+
+function sync() {
+  const rows = SpreadsheetApp.getActive().getSheets()[0].getDataRange().getDisplayValues();
+  const clean = v => String(v).trim().toLowerCase();
+  const top = rows.findIndex(r => r.some(c => clean(c) === 'player') && r.some(c => clean(c) === 'level'));
+  if (top < 0) throw new Error('Could not find the Player, Gender and Level headings.');
+  const col = n => rows[top].findIndex(c => clean(c) === n);
+  const p = col('player'), g = col('gender'), l = col('level');
+  const players = rows.slice(top + 1).filter(r => r[p].trim()).map(r => ({ name: r[p], gender: g < 0 ? '' : r[g], level: r[l] }));
+  UrlFetchApp.fetch(URL_, { method: 'post', contentType: 'application/json', headers: { apikey: KEY_ },
+    payload: JSON.stringify({ p_token: CODE_, p_players: players }) });
+}`}
+function vPlay(m){const d=W();if(org)vPlayAdmin(m);
+if(!d.plan)m.append(h("div",{class:"card"},[h("b",{},"Not posted yet"),h("p",{class:"note"},"The order of play appears here once the final players are set.")]));
+else{if(org){const names=d.plan.rounds[0].rest.concat(d.plan.rounds[0].courts.flat(2)).map(low).sort().join();
+if(names!==d.roster.map(low).sort().join())m.append(h("div",{class:"card adm"},h("b",{class:"warn"},"The player list changed. Tap “Make a new order of play” to update it.")));else m.append(report())}
+d.plan.rounds.forEach((r,i)=>{m.append(h("h2",{class:"rh",id:"r"+i},["Round "+(i+1),org?h("input",{class:"wide",style:"width:150px;font-size:14px","data-k":"tm"+i,"aria-label":"Round "+(i+1)+" time",value:d.times[i]||"",placeholder:"Time",oninput:e=>{d.times[i]=e.target.value;put("week")}}):h("small",{},d.times[i]||"")]));
+m.append(h("div",{class:"rest"},[h("strong",{},"Resting players"),...(r.rest.length?r.rest.map(n=>pn(i,n)):[h("span",{class:"note",style:"margin:0"},"Nobody, everyone plays")])]));
+m.append(h("div",{class:"courts"},r.courts.map((c,k)=>h("div",{class:"card court"},[h("div",{class:"ct"},"Court "+cname(k)),h("div",{class:"tm"},[pn(i,c[0][0]),h("span",{class:"amp"},"&"),pn(i,c[0][1])]),h("div",{class:"vs"},"vs"),h("div",{class:"tm"},[pn(i,c[1][0]),h("span",{class:"amp"},"&"),pn(i,c[1][1])])]))))})}
+m.append(h("h2",{},["Player list",h("small",{},d.roster.length||"")]),h("div",{class:"card"},d.roster.length?d.roster.map((n,i)=>h("div",{class:"li"},[h("span",{class:"n"},i+1),h("b",{},n)])):h("p",{class:"note"},"No players set yet.")));
+m.append(...payCard(),h("h2",{},"Match format"),editable("format",ev.week,"week","fmt"))}
+
+/* ---------- section 3: mini tournament (same formulas as Padel Mixer) ---------- */
+const nm=n=>M().names[n-1]||("Player "+n),crt=(k,d)=>M().courts[k]||d;
+const nn=t=>t.map(x=>x<0?"Seed "+(-x):nm(x)).join(" & ");
+const mst=k=>{const a=scores[k]||[],x=num(a[0]),y=num(a[1]);return x!=null&&y!=null?"c":(x!=null||y!=null)?"i":"u"};
+function ranks(){const p=[];for(let i=1;i<=16;i++)p[i]={n:i,pts:0,diff:0,w:0};
+R.forEach((rd,r)=>rd.forEach((m,i)=>{if(mst(r+"-"+i)!=="c")return;const[a,b]=scores[r+"-"+i];m[0].forEach(x=>{p[x].pts+=a;p[x].diff+=a-b;p[x].w+=a>b?1:0});m[1].forEach(x=>{p[x].pts+=b;p[x].diff+=b-a;p[x].w+=b>a?1:0})}));
+return p.slice(1).sort((a,b)=>b.pts-a.pts||b.diff-a.diff||b.w-a.w||a.n-b.n)}
+function r4(){const rk=ranks().map(x=>x.n),any=R.some((rd,r)=>rd.some((m,i)=>mst(r+"-"+i)!=="u")),q=k=>any?rk[k]:-(k+1),T=(a,b)=>[q(a),q(b)];
+return{any,m:[0,4,8,12].map(o=>[T(o,o+3),T(o+1,o+2)])}}
+function player(x){return h("span",{class:"p"},[h("span",{class:"n"},x<0?"#"+(-x):x),x<0?"Seed "+(-x):nm(x)])}
+function match(key,pair,court,label){const s=scores[key]||[],S=mst(key),cv=crt(key,court);
+const c=h("div",{class:"card"},h("div",{class:"ct"},[ed()?h("span",{},["Court",h("input",{class:"ci","data-k":"c"+key,value:cv,maxlength:8,"aria-label":"Court number",oninput:e=>{M().courts[key]=e.target.value;put("mini")}})]):"Court "+cv,
+h("i",{},[label||"",h("em",{class:"bd "+(S==="c"?"c":S==="i"?"p":"")},S==="c"?"Completed":S==="i"?"In progress":"Upcoming")])]));
+pair.forEach((t,ti)=>{const v=s[ti];c.append(h("div",{class:"tm"},[h("div",{class:"pl"},t.map(player)),ed()?h("input",{class:"s",type:"number",inputmode:"numeric",min:0,max:99,"aria-label":"Games won by "+nn(t),"data-k":key+"-"+ti,value:v==null?"":v,oninput:e=>{const a=scores[key]||[null,null],x=num(e.target.value);a[ti]=x==null?null:clamp(Math.max(0,x)+1,1,100)-1;scores[key]=a;saveScore(key);render()}}):h("span",{class:"sc"},v==null?"–":v)]));if(!ti)c.append(h("div",{class:"vs"},"vs"))});return c}
+function mPlay(m){for(let r=0;r<4;r++){m.append(h("h2",{class:r<3?"rh":"rh f"},["Round "+(r+1),h("small",{},r<3?"":"Championship Playoff 🔥")]));
+if(r<3)R[r].forEach((x,i)=>m.append(match(r+"-"+i,x,COURTS[i])));
+else{const f=r4();f.m.forEach((x,i)=>m.append(match("3-"+i,x,COURTS[i],["Central Court · #1+#4 vs #2+#3","Ranked #5–#8","Ranked #9–#12","Ranked #13–#16"][i])));
+m.append(h("p",{class:"note"},f.any?"Seeds update live from Rounds 1–3 points (provisional until all scores are in).":"Seeds are set by total points after Rounds 1–3."))}}
+m.append(editable("format",ro||ev.mini,"mini","fmt"))}
+function mBoard(m){m.append(h("h2",{},[h("span",{class:"live"}),"Live Scoreboard"]));const f=r4(),s0=scores["3-0"];
+if(mst("3-0")==="c"&&s0[0]!==s0[1])m.append(h("div",{class:"champ"},["🏆 CHAMPIONS",h("b",{},nn(f.m[0][s0[0]>s0[1]?0:1])),h("small",{},"Final: "+s0[0]+" – "+s0[1])]));
+else m.append(h("div",{class:"card"},[h("div",{class:"ct"},["Championship",h("i",{},"Round 4 · Central Court")]),h("div",{},mst("3-0")==="u"?"Championship result not in yet. Top 4 after Round 3 play for the title.":"Championship match in progress…")]));
+const pf={};f.m.forEach((x,i)=>{if(mst("3-"+i)!=="c")return;x[0].forEach(p=>pf[p]=scores["3-"+i][0]);x[1].forEach(p=>pf[p]=scores["3-"+i][1])});
+m.append(h("div",{class:"card wrap"},h("table",{},[h("tr",{},["#","Player","W","+/−","R1–3","R4","Total"].map(x=>h("th",{},x))),...ranks().map((x,i)=>{const p=f.any?pf[x.n]:null;return h("tr",{class:i<4?"top":""},[i+1,player(x.n),x.w,(x.diff>0?"+":"")+x.diff,x.pts,p==null?"–":p,x.pts+(p||0)].map(c=>h("td",{},[c])))})])));
+m.append(h("p",{class:"note"},"Ranked by Rounds 1–3 points, then point difference, then wins. Top 4 qualify for the Championship Playoff."));
+const done=[],up=[];for(let r=0;r<4;r++)for(let i=0;i<4;i++){const k=r+"-"+i,x=r<3?R[r][i]:f.m[i],s=scores[k],t="R"+(r+1)+" · Court "+crt(k,COURTS[i]);
+if(mst(k)==="c")done.push(h("div",{class:"card"},[h("div",{class:"ct"},t),h("div",{},[h("b",{},nn(x[0])+"  "+s[0]),"  –  ",h("b",{},s[1]+"  "+nn(x[1]))])]));
+else up.push(h("div",{class:"card"},[h("div",{class:"ct"},[t,h("i",{},mst(k)==="i"?"In progress":"Upcoming")]),h("div",{},nn(x[0])+"  vs  "+nn(x[1]))]))}
+m.append(h("h2",{},"Completed matches"),...(done.length?done:[h("p",{class:"note"},"No completed matches yet.")]),h("h2",{},"Upcoming matches"),...(up.length?up:[h("p",{class:"note"},"All matches completed.")]))}
+function mPlayers(m){m.append(h("h2",{},["Players",ed()&&h("span",{class:"org"},"Admin")]),h("p",{class:"note"},ed()?"After the roulette, type the right name next to each number. Everyone's screen updates live.":"Each number below is a player in the order of play."));
+M().names.forEach((n,i)=>m.append(h("div",{class:"pr"},[h("span",{class:"n"},i+1),ed()?h("input",{"data-k":"n"+i,value:n,maxlength:30,placeholder:"Player "+(i+1),"aria-label":"Player "+(i+1),oninput:e=>{M().names[i]=e.target.value;put("mini")}}):h("b",{},nm(i+1))])));
+if(!ed())return;const T=ev.mini;
+m.append(h("div",{class:"row",style:"flex-wrap:wrap"},[sure("nm","Clear all names","Tap again to clear ALL names",()=>{T.data.names=Array(16).fill("");put("mini",true);render()}),
+sure("sc","Reset all scores","Tap again to clear ALL scores",async()=>{scores={};touched={};Object.keys(timers).forEach(k=>/^\d-/.test(k)&&clearTimeout(timers[k]));const{error}=await sb.from("tennis_scores").delete().eq("event_id",T.id);if(error)err("Reset failed",error);await refresh()})]),
+h("h2",{},"Tournament"),h("div",{class:"card stack"},[h("p",{class:"note"},"Name of the current tournament"),h("input",{class:"wide","data-k":"tname","aria-label":"Tournament name",value:T.name,maxlength:60,oninput:e=>{T.name=e.target.value;$("tn").textContent=T.name;put("mini")}})]),
+h("div",{class:"card stack"},[h("p",{class:"note"},"Finished? Start a new one on the same link. This one is saved under History."),h("input",{class:"wide","data-k":"newname","aria-label":"Next tournament name",placeholder:"Name of the next tournament (optional)",maxlength:60,value:ui.newMini,oninput:e=>{ui.newMini=e.target.value}}),
+sure("mini","Start new tournament","Tap again – save this one and start fresh",()=>startEvent("mini",ui.newMini.trim()))]))}
+function mHist(m){m.append(h("h2",{},"Tournament History"));if(!hist||!hist.length)return m.append(h("p",{class:"note"},hist?"No past tournaments yet.":"Loading…"));
+hist.forEach(r=>m.append(h("div",{class:"card"},[h("div",{class:"ct"},[r.name,h("i",{},new Date(r.ended_at||r.created_at).toLocaleDateString([],{day:"numeric",month:"short",year:"numeric"}))]),h("button",{class:"btn",onclick:async()=>{try{const s=await getScores(r.id);ro=r;scores=s;sub="board";render();scrollTo(0,0)}catch(e){err("History",e)}}},"View results")])))}
+function vMini(m){if(ro)m.append(h("div",{class:"card hb"},[h("span",{},"Viewing history: "+ro.name),h("button",{class:"btn",onclick:()=>{ro=null;scores={};sub="play";refresh()}},"Back to live")]));
+m.append(h("div",{class:"sub"},[["play","Order of Play"],["board","Scoreboard"],["players","Players"],["hist","History"]].map(x=>h("button",{class:sub===x[0]?"on":"",onclick:()=>{sub=x[0];ui.arm="";if(sub==="hist")loadHist();render()}},x[1]))));
+({play:mPlay,board:mBoard,players:mPlayers,hist:mHist})[sub](m)}
+
+/* ---------- page ---------- */
+function ago(t){const d=Math.max(0,Math.round((Date.now()-t)/1000));return d<5?"just now":d<60?d+"s ago":d<3600?Math.floor(d/60)+" min ago":d<86400?Math.floor(d/3600)+" h ago":Math.floor(d/86400)+" d ago"}
+function paint(){const L={live:["live","Live"],wait:["wait","Connecting…"],off:["off","Offline – reconnecting"],na:["off","Not set up yet"]}[conn];
+$("stat").replaceChildren(h("span",{},[h("span",{class:"dot "+L[0]}),L[1]]),h("span",{},"Last update: "+(lastT?ago(lastT):"none yet")),h("span",{class:org?"org":""},org?"Admin":"View only"))}
+function render(){const a=document.activeElement,k=a&&a.getAttribute&&a.getAttribute("data-k");let p=null,q=null;try{p=a.selectionStart;q=a.selectionEnd}catch(e){}
+const slip=$("slip"),keep=slip&&slip.files.length?slip:null;
+const m=h("div"),kind=tab==="mini"?"mini":"week";
+$("ttl").textContent={sign:"SIGN UP",play:"ORDER OF PLAY",mini:"MINI TOURNAMENT"}[tab];$("tn").textContent=tab==="mini"&&(ro||ev.mini)?(ro||ev.mini).name:"";
+if(!sb||setup)m.append(h("div",{class:"card"},[h("b",{},"Almost ready"),h("p",{class:"note"},"The tennis tables are not in the database yet.")]));
+else if(!boot)m.append(h("p",{class:"note"},"Loading…"));
+else if(!ev[kind]&&!(kind==="mini"&&ro))m.append(h("div",{class:"card stack"},[h("b",{},conn==="off"?"Can't load right now. Trying again…":"Nothing is open yet"),org&&conn!=="off"&&h("button",{class:"btn",onclick:()=>startEvent(kind)},"Start now")]));
+else({sign:vSign,play:vPlay,mini:vMini})[tab](m);
+const n=m.querySelector("#slip");if(keep&&n)n.replaceWith(keep);
+$("m").replaceChildren(...m.childNodes);
+document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===tab));
+$("ft").replaceChildren(sb?h("button",{class:"lnk",onclick:org?()=>sb.auth.signOut():openLogin},org?"Admin sign out":"Admin sign in"):"");
+if(k){const e=$("m").querySelector('[data-k="'+k+'"]');if(e&&e!==document.activeElement){e.focus({preventScroll:true});try{e.setSelectionRange(p,q)}catch(x){}}}paint()}
+function openLogin(){const d=h("dialog",{class:"dlg"}),em=h("input",{type:"email",placeholder:"Admin email",autocomplete:"username","aria-label":"Admin email"}),pw=h("input",{type:"password",placeholder:"Password",autocomplete:"current-password","aria-label":"Password"}),msg=h("p",{class:"note"}),close=()=>{d.close();d.remove()};
+const go=h("button",{class:"btn",onclick:async()=>{msg.textContent="Signing in…";const{error}=await sb.auth.signInWithPassword({email:em.value.trim(),password:pw.value});if(error)msg.textContent=error.message;else close()}},"Sign in");pw.onkeydown=e=>{if(e.key==="Enter")go.click()};
+d.append(h("h2",{},"Admin sign in"),h("p",{class:"note"},"Same login as Padel Mixer."),em,pw,msg,h("div",{class:"row"},[go,h("button",{class:"btn x",onclick:close},"Cancel")]));document.body.append(d);d.showModal()}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;ui.arm="";ui.sel=null;try{history.replaceState(null,"","#"+tab)}catch(e){}render();scrollTo(0,0)});
+{const t=location.hash.slice(1);if(["sign","play","mini"].includes(t))tab=t}
+setInterval(paint,1000);
+addEventListener("offline",()=>{conn="off";paint()});addEventListener("online",()=>{conn="wait";refresh()});
+render();
+if(sb)(async()=>{try{const{data}=await sb.auth.getSession();org=!!(data&&data.session)}catch(e){}
+sb.auth.onAuthStateChange((e,s)=>{const was=org;org=!!s;if(was!==org){ui.arm="";ui.edit={};pdb=org?pdb:[];sync=null;setTimeout(()=>{refresh();loadAdmin()},0)}});
+await refresh();loadAdmin();
+sb.channel("tennis-live").on("postgres_changes",{event:"*",schema:"public",table:"tennis_events"},()=>refresh())
+.on("postgres_changes",{event:"*",schema:"public",table:"tennis_scores"},()=>refresh())
+.subscribe(s=>{if(setup)return;conn=s==="SUBSCRIBED"?"live":["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(s)?"off":"wait";paint();if(s==="SUBSCRIBED")refresh()});
+setInterval(()=>{refresh();if(org&&tab==="play"&&!/SELECT|INPUT|TEXTAREA/.test((document.activeElement||{}).tagName))loadAdmin()},15000)})();
