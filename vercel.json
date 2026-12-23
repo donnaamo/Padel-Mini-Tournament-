@@ -1,4 +1,7 @@
 {
   "cleanUrls": true,
-  "rewrites": [{ "source": "/padel", "destination": "/" }]
+  "rewrites": [
+    { "source": "/padel", "destination": "/padel-signup" },
+    { "source": "/padel-mini", "destination": "/" }
+  ]
 }

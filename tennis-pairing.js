@@ -1,9 +1,11 @@
-/* Tennis Mixer pairing engine. Rules come from "Prompt for Order of Play":
+/* Pairing engine for Tennis Mixer and Padel Mixer. Tennis rules come from "Prompt for Order of Play":
    no repeat partners, no repeat opponents, balanced team levels, men's / mixed doubles,
    one women's doubles round when there are more than 4 women, varied courts.
+   Padel ("Padel Mixer Prompt For Order of Play") uses opt.womensRound=false and opt.levelMix=true:
+   women's, men's and mixed doubles are all fine, and each player gets partners of different levels.
    Resting turns are shared so nobody rests twice before everyone has rested once. */
 (function(root){
-const PART=1000,OPP=150,BOTH=25,WD=500,EXTRAWD=15,REST=3000;
+const PART=1000,OPP=150,BOTH=25,WD=500,EXTRAWD=15,REST=3000,MIX=6;
 const genderCost=(a,b,c,d)=>{const x=a+b,y=c+d; // number of women in each team
   if(x===y)return 0; return Math.abs(x-y)===2?400:60};
 const balCost=d=>d<.01?0:d<=.5?2:d<=1?20:d<=1.5?80:200;
@@ -11,21 +13,24 @@ function build(players,courts,rounds,opt){
   opt=opt||{};const rnd=opt.random||Math.random,N=players.length,C=Math.min(courts,Math.floor(N/4));
   if(C<1)throw new Error("At least 4 players are needed.");
   const W=players.map(p=>p.gender==="F"?1:0),L=players.map(p=>+p.level),women=W.reduce((a,b)=>a+b,0);
-  const S=4*C,restN=N-S,needWD=women>4,totalRest=restN*rounds,lo=Math.floor(totalRest/N);
+  const S=4*C,restN=N-S,wdRule=opt.womensRound!==false,needWD=wdRule&&women>4,totalRest=restN*rounds,lo=Math.floor(totalRest/N);
   const pt=new Int16Array(N*N),op=new Int16Array(N*N),rest=new Int16Array(N);
+  // how often each player has had a partner of each level
+  const mix=!!opt.levelMix,LV=[...new Set(L)],K=LV.length,LI=L.map(x=>LV.indexOf(x)),pl=new Int16Array(N*K);
   function cost(g){
+    if(mix)pl.fill(0);
     pt.fill(0);op.fill(0);rest.fill(0);let c=0,wdRounds=0,wdCourts=0,best=0;
     for(let r=0;r<rounds;r++){const q=g[r];let wd=0,wIn=0;
       for(let k=0;k<S;k+=4){const a=q[k],b=q[k+1],x=q[k+2],y=q[k+3];
         const w=W[a]+W[b]+W[x]+W[y];wIn+=w;if(w===4)wd++;
         c+=genderCost(W[a],W[b],W[x],W[y])+balCost(Math.abs(L[a]+L[b]-L[x]-L[y]));
-        const P=(i,j)=>{const z=i<j?i*N+j:j*N+i;if(pt[z]++)c+=PART;if(op[z])c+=BOTH};
+        const P=(i,j)=>{const z=i<j?i*N+j:j*N+i;if(pt[z]++)c+=PART;if(op[z])c+=BOTH;if(mix){c+=MIX*(pl[i*K+LI[j]]++ +pl[j*K+LI[i]]++)}};
         const O=(i,j)=>{const z=i<j?i*N+j:j*N+i;if(op[z]++)c+=OPP;if(pt[z])c+=BOTH};
         P(a,b);P(x,y);O(a,x);O(a,y);O(b,x);O(b,y)}
       for(let k=S;k<N;k++)rest[q[k]]++;
       if(wd){wdCourts+=wd;if(wd>=Math.floor(wIn/4))wdRounds++;best=Math.max(best,wd)}}
     if(needWD){if(!wdRounds)c+=WD;c+=EXTRAWD*(wdCourts-best)}
-    else c+=EXTRAWD*wdCourts;
+    else if(wdRule)c+=EXTRAWD*wdCourts;
     for(let i=0;i<N;i++){const e=rest[i]-lo;if(e<0)c+=REST*-e;else if(e>1)c+=REST*(e-1)}
     return c}
   // vary the courts: reorder matches inside each round (does not change who plays whom)
@@ -61,9 +66,10 @@ function check(plan,players){
       m.flat().forEach(n=>{ct[n]=ct[n]||{};ct[n][c]=(ct[n][c]||0)+1});
       if(m.flat().every(n=>P[n])){const s=t=>t.reduce((x,n)=>x+ +P[n].level,0),w=t=>t.filter(n=>P[n].gender==="F").length;
         maxDiff=Math.max(maxDiff,Math.abs(s(A)-s(B)));if(w(A)!==w(B))uneven++;if(w(A)+w(B)===4)wd.push(ri+1)}})});
+  const lv={};plan.rounds.forEach(r=>r.courts.forEach(m=>m.forEach(([a,b])=>{if(P[a]&&P[b]){(lv[a]=lv[a]||new Set()).add(+P[b].level);(lv[b]=lv[b]||new Set()).add(+P[a].level)}})));
   const rep=o=>Object.keys(o).filter(k=>o[k]>1);
   const restCounts=players.map(p=>rs[p.name]||0);
-  return{partners:rep(pt),opponents:rep(op),maxDiff,uneven,womens:[...new Set(wd)],women:players.filter(p=>p.gender==="F").length,
+  return{mixedPartners:Object.values(lv).filter(x=>x.size>1).length,partners:rep(pt),opponents:rep(op),maxDiff,uneven,womens:[...new Set(wd)],women:players.filter(p=>p.gender==="F").length,
     courtRepeats:Object.values(ct).reduce((x,o)=>x+Object.values(o).reduce((y,v)=>y+v-1,0),0),allDiffCourts:Object.values(ct).filter(o=>Object.values(o).every(v=>v===1)).length,total:players.length,
     restMin:Math.min(...restCounts),restMax:Math.max(...restCounts)}}
 root.TennisPairing={build,check};

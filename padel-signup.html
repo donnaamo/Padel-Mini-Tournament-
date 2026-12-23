@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Padel Mixer – Sign Up</title>
+<title>Padel Mixer – Sign Up & Order of Play</title>
 <link rel="icon" href="padel-logo.jpg">
-<meta name="description" content="Padel Mixer sign-up list, waiting list and payment.">
+<meta name="description" content="Padel Mixer sign-up list, weekly order of play and mini tournament with live scores.">
 <style>
 :root{--navy:#0b2a5b;--blue:#0a84ff;--lime:#d4f000;--bg:#f4f8ff;--card:#fff;--ink:#0b2a5b;--mut:#5a6d8f;--line:#dbe5f5;--tab:#fff;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -69,7 +69,7 @@ tr.top td{background:rgba(212,240,0,.18)}
 .champ small{display:block;color:#fff;opacity:.85;margin-top:4px}
 header #tn{margin:2px 0 0;font-weight:700;color:var(--blue);font-size:15px}
 nav button{font-size:13px;padding:10px 2px}
-nav a{flex:1;text-align:center;white-space:nowrap;border-radius:999px;padding:10px 2px;font-size:13px;color:var(--mut);text-decoration:none}
+nav a{flex:1;text-align:center;white-space:nowrap;border-radius:999px;padding:10px 2px;font-size:13px;font-weight:700;color:var(--mut);text-decoration:none}
 .wide{width:100%;font:600 16px inherit;font-family:inherit;padding:9px 10px;border:2px solid var(--blue);border-radius:10px;background:var(--bg);color:var(--ink)}
 .lnk{background:none;border:0;color:var(--mut);font:13px inherit;font-family:inherit;text-decoration:underline;cursor:pointer;padding:12px}
 #ft{text-align:center;padding:12px 0 0}
@@ -121,12 +121,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .dlg img{max-width:100%}
 </style></head><body>
 <header><img alt="Padel Mixer logo" src="padel-logo.jpg" width="150" height="150"><h1 id="ttl">SIGN UP</h1><p id="tn"></p><div id="stat" class="stat" role="status"></div></header>
-<nav><button class="on" data-t="sign" aria-current="page">Sign Up</button><a href="/padel#play">Order of Play</a><a href="/padel#board">Scoreboard</a><a href="/padel#players">Players</a><a href="/padel#hist">History</a></nav>
+<nav><button data-t="sign">Sign Up</button><button data-t="play">Order of Play</button><a href="/padel-mini">Mini Tournament</a></nav>
 <main id="m"></main>
 <footer id="ft"></footer>
 <p class="also">Also play tennis? <a href="/tennis">See Tennis Mixer</a></p>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
 <script>window.MIXER_SPORT="padel"</script>
+<script src="tennis-pairing.js"></script>
 <script src="tennis.js"></script>
 </body></html>
