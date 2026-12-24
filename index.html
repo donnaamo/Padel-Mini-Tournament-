@@ -198,6 +198,11 @@ h("h3",{},"ROUNDS 1–3 | Individual Points"),h("p",{},"Collect individual point
 h("h3",{},"ROUND 4 | Championship Playoff 🔥"),U(["Central Court: #1 + #4 🆚 #2 + #3","Court: Ranked #5–#8","Court: Ranked #9–#12"]),
 h("p",{},"Make those first 3 rounds count — Top 4 qualify for the Championship Playoff!"),h("h3",{},"🏆 WINNING TEAM REWARD"),h("p",{},"Waived Entry Fee + Prize 🎁"),
 h("p",{},h("b",{},"Mix. Match. Play. 🎾"))]))}
+/* final ranking: once every match is in, champions 1-2, runners-up 3-4, the rest by total (ties keep the R1-3 order) */
+function finalRanks(f,pf){const s=st.s["3-0"];if(!s||num(s[0])===num(s[1]))return null;
+for(let r=0;r<4;r++)for(let i=0;i<3;i++)if(mst(r+"-"+i)!=="c")return null;
+const w=num(s[0])>num(s[1])?0:1,g=x=>f.m[0][w].includes(x.n)?0:f.m[0][1-w].includes(x.n)?1:2;
+return ranks().map((x,i)=>({x,i,g:g(x),t:x.pts+(pf[x.n]||0)})).sort((a,b)=>a.g-b.g||(a.g===2?b.t-a.t:0)||a.i-b.i).map(o=>o.x)}
 function vBoard(m){
 m.append(h("h2",{},[h("span",{class:"live"}),"Live Scoreboard"]));
 const rk=ranks(),f=r4();
@@ -209,10 +214,11 @@ const t=h("table",{},[h("tr",{},["#","Player","W","+/−","R1–3","R4","Total"]
 const pf={};
 [0,1,2].forEach(i=>{const s=st.s["3-"+i];if(!s)return;const a=num(s[0]),b=num(s[1]);if(a==null||b==null)return;
 f.m[i][0].forEach(x=>pf[x]=a);f.m[i][1].forEach(x=>pf[x]=b)});
-rk.forEach((x,i)=>{const p4=f.any&&pf[x.n]||0;
+const fr=finalRanks(f,pf);
+(fr||rk).forEach((x,i)=>{const p4=f.any&&pf[x.n]||0;
 t.append(h("tr",{class:i<4?"top":""},[i+1,h("span",{class:"p"},[h("span",{class:"n"},x.n),nm(x.n)]),x.w,(x.diff>0?"+":"")+x.diff,x.pts,p4||"–",x.pts+p4].map(c=>h("td",{},[c]))))});
 m.append(h("div",{class:"card wrap"},t));
-m.append(h("p",{class:"note"},"Ranked by Rounds 1–3 points, then point difference, then wins. Top 4 qualify for the Championship Playoff."));
+m.append(h("p",{class:"note"},fr?"Final ranking: champions #1–2, runners-up #3–4, everyone else by total points over all 4 rounds.":"Ranked by Rounds 1–3 points, then point difference, then wins. Top 4 qualify for the Championship Playoff."));
 m.append(h("h2",{},"Completed matches"));let nd=0;
 for(let r=0;r<4;r++)for(let i=0;i<3;i++){const mm=r<3?R[r][i]:f.m[i],s=st.s[r+"-"+i];if(!s||num(s[0])==null||num(s[1])==null)continue;nd++;
 m.append(h("div",{class:"card"},[h("div",{class:"ct"},["R"+(r+1)+" · Court "+crt(r+"-"+i,COURTS[i])]),h("div",{},[h("b",{},nn(mm[0])+"  "+s[0]),"  –  ",h("b",{},s[1]+"  "+nn(mm[1]))])]))}

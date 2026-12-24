@@ -250,12 +250,18 @@ if(r<3)R[r].forEach((x,i)=>m.append(match(r+"-"+i,x,COURTS[i])));
 else{const f=r4();f.m.forEach((x,i)=>m.append(match("3-"+i,x,COURTS[i],["Central Court · #1+#4 vs #2+#3","Ranked #5–#8","Ranked #9–#12","Ranked #13–#16"][i])));
 m.append(h("p",{class:"note"},f.any?"Seeds update live from Rounds 1–3 points (provisional until all scores are in).":"Seeds are set by total points after Rounds 1–3."))}}
 m.append(editable("format",ro||ev.mini,"mini","fmt"))}
+/* final ranking: once every match is in, champions 1-2, runners-up 3-4, the rest by total (ties keep the R1-3 order) */
+function finalRanks(f,pf){const s=scores["3-0"];if(!s||num(s[0])===num(s[1]))return null;
+for(let r=0;r<4;r++)for(let i=0;i<4;i++)if(mst(r+"-"+i)!=="c")return null;
+const w=num(s[0])>num(s[1])?0:1,g=x=>f.m[0][w].includes(x.n)?0:f.m[0][1-w].includes(x.n)?1:2;
+return ranks().map((x,i)=>({x,i,g:g(x),t:x.pts+(pf[x.n]||0)})).sort((a,b)=>a.g-b.g||(a.g===2?b.t-a.t:0)||a.i-b.i).map(o=>o.x)}
 function mBoard(m){m.append(h("h2",{},[h("span",{class:"live"}),"Live Scoreboard"]));const f=r4(),s0=scores["3-0"];
 if(mst("3-0")==="c"&&s0[0]!==s0[1])m.append(h("div",{class:"champ"},["🏆 CHAMPIONS",h("b",{},nn(f.m[0][s0[0]>s0[1]?0:1])),h("small",{},"Final: "+s0[0]+" – "+s0[1])]));
 else m.append(h("div",{class:"card"},[h("div",{class:"ct"},["Championship",h("i",{},"Round 4 · Central Court")]),h("div",{},mst("3-0")==="u"?"Championship result not in yet. Top 4 after Round 3 play for the title.":"Championship match in progress…")]));
 const pf={};f.m.forEach((x,i)=>{if(mst("3-"+i)!=="c")return;x[0].forEach(p=>pf[p]=scores["3-"+i][0]);x[1].forEach(p=>pf[p]=scores["3-"+i][1])});
-m.append(h("div",{class:"card wrap"},h("table",{},[h("tr",{},["#","Player","W","+/−","R1–3","R4","Total"].map(x=>h("th",{},x))),...ranks().map((x,i)=>{const p=f.any?pf[x.n]:null;return h("tr",{class:i<4?"top":""},[i+1,player(x.n),x.w,(x.diff>0?"+":"")+x.diff,x.pts,p==null?"–":p,x.pts+(p||0)].map(c=>h("td",{},[c])))})])));
-m.append(h("p",{class:"note"},"Ranked by Rounds 1–3 points, then point difference, then wins. Top 4 qualify for the Championship Playoff."));
+const fr=finalRanks(f,pf);
+m.append(h("div",{class:"card wrap"},h("table",{},[h("tr",{},["#","Player","W","+/−","R1–3","R4","Total"].map(x=>h("th",{},x))),...(fr||ranks()).map((x,i)=>{const p=f.any?pf[x.n]:null;return h("tr",{class:i<4?"top":""},[i+1,player(x.n),x.w,(x.diff>0?"+":"")+x.diff,x.pts,p==null?"–":p,x.pts+(p||0)].map(c=>h("td",{},[c])))})])));
+m.append(h("p",{class:"note"},fr?"Final ranking: champions #1–2, runners-up #3–4, everyone else by total points over all 4 rounds.":"Ranked by Rounds 1–3 points, then point difference, then wins. Top 4 qualify for the Championship Playoff."));
 const done=[],up=[];for(let r=0;r<4;r++)for(let i=0;i<4;i++){const k=r+"-"+i,x=r<3?R[r][i]:f.m[i],s=scores[k],t="R"+(r+1)+" · Court "+crt(k,COURTS[i]);
 if(mst(k)==="c")done.push(h("div",{class:"card"},[h("div",{class:"ct"},t),h("div",{},[h("b",{},nn(x[0])+"  "+s[0]),"  –  ",h("b",{},s[1]+"  "+nn(x[1]))])]));
 else up.push(h("div",{class:"card"},[h("div",{class:"ct"},[t,h("i",{},mst(k)==="i"?"In progress":"Upcoming")]),h("div",{},nn(x[0])+"  vs  "+nn(x[1]))]))}
