@@ -64,7 +64,7 @@ clearTimeout(timers[kind]);dirty[kind]=0;
 const{error}=await sb.from("tennis_events").update({status:"archived",ended_at:now,updated_at:now,data:old.data,name:old.name}).eq("id",old.id);if(error)return err("Could not save the old one",error)}
 const{error}=await sb.from("tennis_events").insert({kind:DBKIND[kind],name:name||(kind==="week"?BRAND:"Tennis Mixer Mini Tournament"),data:d});
 if(error)return err("Could not start",error);
-if(kind==="mini"){scores={};touched={};hist=null;sub="play"}ui.arm="";ui.newMini="";await refresh();flash(kind==="week"?"New week started. Update the date at the top.":"New tournament started. The old one is in History.")}
+if(kind==="mini"){scores={};touched={};hist=null;sub="play"}ui.arm="";ui.newMini="";await refresh();flash(kind==="week"?"New week started. Now pick the new date at the top.":"New tournament started. The old one is in History.")}
 async function loadHist(){const{data,error}=await sb.from("tennis_events").select("*").eq("kind","mini").eq("status","archived").order("ended_at",{ascending:false});if(error)return err("History",error);hist=data.map(fill);render()}
 
 /* ---------- shared pieces ---------- */
@@ -73,7 +73,7 @@ if(m){if(!ul)out.push(ul=h("ul"));ul.append(h("li",{},m[1]));return}ul=null;if(!
 if(map&&/📍/.test(l)&&/^https:\/\//.test(map))out.push(h("p",{},h("a",{href:map,target:"_blank",rel:"noopener"},l)));
 else if(/^ROUND|MATCH FORMAT|WINNING TEAM/.test(l))out.push(h("h3",{},l));else out.push(h("p",{},l))});return out}
 function editable(key,row,kind,cls,extra){const d=row.data,on=org&&!ro&&ui.edit[key];const b=org&&!ro&&h("button",{class:"sm ed",type:"button",style:cls.includes("hero")?"color:#fff":"",onclick:()=>{ui.edit[key]=!on;render()}},on?"Done":"Edit");
-if(!on)return h("div",{class:cls},[b,...lines(d[key],key==="header"&&d.map)]);
+if(!on)return h("div",{class:cls},[b,...lines(key==="header"?withDay(d[key]):d[key],key==="header"&&d.map)]);
 return h("div",{class:"card adm stack"},[b,h("p",{class:"note"},"Type freely. Everyone sees the change right away."),
 h("textarea",{"data-k":"t-"+key,"aria-label":"Edit text",rows:key==="format"?14:5,value:d[key],oninput:e=>{d[key]=e.target.value;put(kind)}}),extra])}
 function payCard(){const act=active(),none=!act.length,edit=org&&ui.edit.pay;
@@ -119,6 +119,36 @@ ui.slipBusy=true;try{const b=await shrink(f);render();const path=id+"/"+uuid()+"
 const u=await sb.storage.from("tennis-slips").upload(path,b,{contentType:"image/jpeg"});if(u.error)throw new Error("Upload refused. Each name can send up to 3 slips.");
 const r=await sb.rpc("tennis_submit_slip",{p_id:id,p_path:path});if(r.error)throw r.error;ui.slipFor="";inp.value="";flash("Slip sent. Thank you!");await refresh()}catch(e){err("Slip not sent",e)}ui.slipBusy=false;render()}
 
+/* ---------- session date and time ----------
+The 🕘 line of the header text is the only place these are kept: the admin pickers read it and rewrite it. */
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],DAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const DATE_RE=/(?:\b(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)[a-z]*\.?,?\s+)?\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/i;
+/* other ways a date may have been typed: "Thu 7 Jan", "7th January 2027", "Jan 7" */
+const LOOSE_RE=/(?:\b(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)[a-z]*\.?,?\s+)?\b(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?)(?:,?\s+\d{4})?\b/i;
+const TIME_RE=/\b(\d{1,2})(?:[:.](\d\d))?\s*(am|pm)?\s*[-–]\s*(\d{1,2})(?:[:.](\d\d))?\s*(am|pm)/i;
+const two=n=>String(n).padStart(2,"0");
+function dateText(v){const[y,m,d]=v.split("-").map(Number),t=d%100>10&&d%100<14?"th":["th","st","nd","rd"][d%10]||"th";return DAYS[new Date(Date.UTC(y,m-1,d)).getUTCDay()]+", "+MON[m-1]+" "+d+t+", "+y}
+function timeText(a,b){const f=v=>{const[H,M]=v.split(":").map(Number);return[(H%12||12)+(M?":"+two(M):""),H<12?"am":"pm"]},x=f(a),y=f(b);return x[0]+(x[1]===y[1]?"":x[1])+"-"+y[0]+y[1]}
+const clockAt=L=>L.findIndex(l=>/[\u{1F550}-\u{1F567}⏰]/u.test(l));
+function getWhen(text){const L=String(text||"").split("\n"),l=L[clockAt(L)]||"",d=l.match(DATE_RE),t=l.match(TIME_RE),o={date:"",from:"",to:""};
+if(d)o.date=d[3]+"-"+two(MON.findIndex(m=>low(m)===low(d[1]))+1)+"-"+two(d[2]);
+if(t){const f=(H,M,p)=>two(H%12+(low(p)==="pm"?12:0))+":"+(M||"00");o.to=f(+t[4],t[5],t[6]);o.from=f(+t[1],t[2],t[3]||t[6]);if(!t[3]&&o.from>o.to)o.from=f(+t[1],t[2],"am")}return o}
+function setWhen(text,o){const L=String(text||"").split("\n");let i=clockAt(L);if(i<0){i=Math.min(1,L.length);L.splice(i,0,"🕘Time, Date")}
+const put1=(re,word,v,front)=>{if(!v)return;const l=L[i];L[i]=re.test(l)?l.replace(re,v):word.test(l)?l.replace(word,v):front?l.replace(/^(\s*\S*?[\u{1F550}-\u{1F567}⏰]\uFE0F?\s*)/u,"$1"+v+", "):l.replace(/[,\s]*$/,"")+", "+v};
+put1(TIME_RE,/\bTime\b/,o.from&&o.to&&timeText(o.from,o.to),true);put1(DATE_RE.test(L[i])?DATE_RE:LOOSE_RE,/\bDate\b/,o.date&&dateText(o.date));return L.join("\n")}
+/* a date typed by hand gets its day of the week too */
+const withDay=text=>{const w=getWhen(text);return w.date?setWhen(text,{date:w.date}):text};
+const shift=(v,n)=>{const[H,M]=v.split(":").map(Number);return two(Math.max(0,Math.min(23,H+n)))+":"+two(M)};
+let pickAt=0; // while a picker is open the page is not redrawn, or the phone would close it
+const picking=()=>{const a=document.activeElement;return!!(a&&/^dt-/.test(a.getAttribute("data-k")||"")&&Date.now()-pickAt<30000)};
+function whenCard(){const w=getWhen(W().header),box=h("div",{class:"card adm stack when"});
+const inp=(k,type,label)=>h("label",{},[label,h("input",{class:"wide",type,"data-k":"dt-"+k,value:w[k],onfocus:()=>{pickAt=Date.now()},onblur:()=>setTimeout(render,0),oninput:e=>{pickAt=Date.now();const v=e.target.value,o=getWhen(W().header);if(!v||(k==="date"&&v<"2000"))return;
+o[k]=v;if(k==="from"&&!(o.to>v))o.to=shift(v,2);if(k==="to"&&!(o.from&&o.from<v))o.from=shift(v,-2);
+W().header=setWhen(W().header,o);put("week");for(const x of["from","to"]){const q=box.querySelector('[data-k="dt-'+x+'"]');if(q!==e.target)q.value=o[x]}
+const hero=$("m").querySelector(".hero");if(hero)hero.replaceWith(heroCard())}})]);
+box.append(h("div",{class:"ct"},"Date and time"),inp("date","date","Date"),h("div",{class:"f"},[inp("from","time","Start"),inp("to","time","End")]),h("p",{class:"note"},"The day of the week is added for you. Everyone sees the change right away."));return box}
+const heroCard=()=>editable("header",ev.week,"week","hero",h("label",{class:"note"},["Google Maps link for the 📍 line",h("input",{class:"wide","data-k":"map",value:W().map,oninput:e=>{W().map=e.target.value.trim();put("week")}})]));
+
 /* ---------- section 1: sign up ---------- */
 const active=()=>signs.filter(s=>!s.cancelled_at);
 const cap=()=>Math.max(1,+W().max||1);
@@ -137,7 +167,7 @@ org&&h("button",{class:"sm"+(s.paid?" on":""),"aria-pressed":String(s.paid),oncl
 (org||mine)&&sure("rm"+s.id,org?"✕":"Cancel","Tap again to "+(org?"remove":"cancel"),async()=>{
 if(org)return setSign(s.id,{cancelled_at:iso()});const{error}=await sb.rpc("tennis_cancel",{p_id:s.id,p_token:mine});if(error)return flash(error.message);delete tokens[s.id];await refresh();flash("You're off the list. Late cancellations still pay unless a replacement is found.")},"sm")])}
 function vSign(m){const d=W(),a=active(),c=cap(),main=a.slice(0,c),wait=a.slice(c),full=a.length>=c;
-m.append(editable("header",ev.week,"week","hero",h("label",{class:"note"},["Google Maps link for the 📍 line",h("input",{class:"wide","data-k":"map",value:d.map,oninput:e=>{d.map=e.target.value.trim();put("week")}})])));
+m.append(heroCard());if(org)m.append(whenCard());
 m.append(h("h2",{},"Signup"),editable("rules",ev.week,"week","card"));
 m.append(h("div",{class:"card stack"},[h("input",{class:"wide","data-k":"nm",placeholder:"Your name",maxlength:40,"aria-label":"Your name",autocomplete:"name",value:ui.name,oninput:e=>{ui.name=e.target.value},onkeydown:e=>{if(e.key==="Enter")join()}}),
 h("button",{class:"btn",style:"width:100%",onclick:join},full?"Join the waiting list":"Sign up"),full&&h("p",{class:"note"},"The list is full. If someone cancels, the first person waiting moves up automatically.")]));
@@ -284,7 +314,7 @@ m.append(h("div",{class:"sub"},[["play","Order of Play"],["board","Scoreboard"],
 function ago(t){const d=Math.max(0,Math.round((Date.now()-t)/1000));return d<5?"just now":d<60?d+"s ago":d<3600?Math.floor(d/60)+" min ago":d<86400?Math.floor(d/3600)+" h ago":Math.floor(d/86400)+" d ago"}
 function paint(){const L={live:["live","Live"],wait:["wait","Connecting…"],off:["off","Offline – reconnecting"],na:["off","Not set up yet"]}[conn];
 $("stat").replaceChildren(h("span",{},[h("span",{class:"dot "+L[0]}),L[1]]),h("span",{},"Last update: "+(lastT?ago(lastT):"none yet")),h("span",{class:org?"org":""},org?"Admin":"View only"))}
-function render(){const a=document.activeElement,k=a&&a.getAttribute&&a.getAttribute("data-k");let p=null,q=null;try{p=a.selectionStart;q=a.selectionEnd}catch(e){}
+function render(){if(picking())return;const a=document.activeElement,k=a&&a.getAttribute&&a.getAttribute("data-k");let p=null,q=null;try{p=a.selectionStart;q=a.selectionEnd}catch(e){}
 const slip=$("slip"),keep=slip&&slip.files.length?slip:null;
 const m=h("div"),kind=tab==="mini"?"mini":"week";
 $("ttl").textContent={sign:"SIGN UP",play:"ORDER OF PLAY",mini:"MINI TOURNAMENT"}[tab];$("tn").textContent=tab==="mini"&&(ro||ev.mini)?(ro||ev.mini).name:"";
