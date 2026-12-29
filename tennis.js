@@ -20,7 +20,7 @@ const sb=window.supabase&&CFG.SUPABASE_URL?window.supabase.createClient(CFG.SUPA
 const $=id=>document.getElementById(id),iso=()=>new Date().toISOString(),clone=x=>JSON.parse(JSON.stringify(x));
 let org=false,tab="sign",sub="play",conn="wait",lastT=0,boot=false,setup=false,toastT;
 let ev={week:null,mini:null},hist=null,ro=null,signs=[],scores={},pdb=[],sync=null,tokens={};
-let dirty={},seq={week:0,mini:0},timers={},touched={},ui={edit:{},arm:"",name:"",newMini:"",msg:"",busy:false,food:{want:"",meal:"",drink:"",note:""},menuOpen:false,menuText:null,sel:null,slipFor:"",slipBusy:false};
+let dirty={},seq={week:0,mini:0},timers={},touched={},ui={edit:{},arm:"",name:"",newMini:"",msg:"",busy:false,food:{want:"",meal:"",drink:"",note:""},menuText:null,sel:null,slipFor:"",slipBusy:false};
 try{tokens=JSON.parse(localStorage.getItem("tennis-signups")||"{}")}catch(e){}
 const W=()=>ev.week&&ev.week.data,M=()=>(ro||ev.mini||{data:D_MINI}).data;
 const ed=()=>org&&!ro&&!!ev.mini;
@@ -73,7 +73,7 @@ if(m){if(!ul)out.push(ul=h("ul"));ul.append(h("li",{},m[1]));return}ul=null;if(!
 if(map&&/📍/.test(l)&&/^https:\/\//.test(map))out.push(h("p",{},h("a",{href:map,target:"_blank",rel:"noopener"},l)));
 else if(/^ROUND|MATCH FORMAT|WINNING TEAM/.test(l))out.push(h("h3",{},l));else out.push(h("p",{},l))});return out}
 function editable(key,row,kind,cls,extra){const d=row.data,on=org&&!ro&&ui.edit[key];const b=org&&!ro&&h("button",{class:"sm ed",type:"button",style:cls.includes("hero")?"color:#fff":"",onclick:()=>{ui.edit[key]=!on;render()}},on?"Done":"Edit");
-if(!on)return h("div",{class:cls},[b,...lines(key==="header"?withDay(d[key]):d[key],key==="header"&&d.map)]);
+if(!on)return h("div",{class:cls},[b,...lines(key==="header"?withFood(withDay(d[key])):d[key],key==="header"&&d.map)]);
 return h("div",{class:"card adm stack"},[b,h("p",{class:"note"},"Type freely. Everyone sees the change right away."),
 h("textarea",{"data-k":"t-"+key,"aria-label":"Edit text",rows:key==="format"?14:5,value:d[key],oninput:e=>{d[key]=e.target.value;put(kind)}}),extra])}
 function payCard(){const act=active(),none=!act.length,edit=org&&ui.edit.pay;
@@ -83,7 +83,7 @@ return[h("h2",{},"Payment"),h("div",{class:"card pay"},[h("div",{class:"pg"},[
 h("button",{class:"qb",type:"button","aria-label":"Show the payment QR code full size",onclick:bigQr},[h("img",{src:qrUrl(),alt:""}),h("span",{},"Tap to enlarge")]),
 h("div",{},[!edit&&words,saveLink(),org&&h("button",{class:"sm",type:"button",onclick:pickQr},"Replace QR")])]),edit&&words,
 h("div",{class:"slip stack"},[h("b",{},"Send your payment slip"),
-h("select",{"data-k":"slipfor","aria-label":"Your name",value:"",disabled:none,onchange:e=>{ui.slipFor=e.target.value}},[h("option",{value:""},none?"Sign up first, then choose your name":"Choose your name"),...act.map(s=>h("option",{value:s.id,selected:ui.slipFor===s.id},s.name+(s.paid?" (paid)":s.slip_at?" (slip sent)":"")))]),
+h("select",{"data-k":"slipfor","aria-label":"Your name",value:"",disabled:none,onchange:e=>{ui.slipFor=e.target.value}},[h("option",{value:""},none?"Sign up first, then choose your name":"Choose your name"),...act.map(s=>h("option",{value:s.id,selected:ui.slipFor===s.id},s.name+(owes(s)!=null?" – "+thb(owes(s)):"")+(s.paid?" (paid)":s.slip_at?" (slip sent)":"")))]),
 h("div",{class:"sr"},[file,h("button",{class:"btn",type:"button",disabled:ui.slipBusy||none,onclick:()=>sendSlip(file)},ui.slipBusy?"Sending…":"Send slip")]),
 h("p",{class:"note"},"Only the organizer can open your slip.")])])]}
 const saveLink=()=>h("a",{class:"note",href:qrUrl(),download:"mixer-payment.jpg",target:W().qr?"_blank":null,rel:"noopener"},"Save the QR image");
@@ -151,29 +151,45 @@ const heroCard=()=>editable("header",ev.week,"week","hero",h("label",{class:"not
 
 /* ---------- food orders (padel; the admin turns them on for a session) ----------
 The menu lives in the event text data, each order in the "food" column of its sign-up. Needs db/food-orders.sql. */
-const D_FOOD={on:false,only:"Padel only – 550 THB",combo:"Padel + Food Combo – 800 THB",meals:["Two Tacos from the menu","Chicken Burger","Healthy Chicken Bento","Healthy Beef Bento"],drinks:["Lemon Tea","Lemonade","Coke","Soda Water"]};
+const D_FOOD={on:false,combo:800,meals:["Two Tacos from the menu","Chicken Burger","Healthy Chicken Bento","Healthy Beef Bento"],drinks:["Lemon Tea","Lemonade","Coke","Soda Water"]};
 const menu=()=>Object.assign(clone(D_FOOD),W().food||{}),foodOn=()=>PADEL&&!!menu().on;
+/* the padel price is the first number on the 💲 line of the header text, so there is only one place to change it */
+const PRICE_RE=/(💲\s*)(\d[\d,]*|Price\b)/u;
+const getPrice=t=>{const m=String(t||"").match(PRICE_RE);return m?num(m[2].replace(/,/g,"")):null};
+function setPrice(t,v){t=String(t||"");return PRICE_RE.test(t)?t.replace(PRICE_RE,(_,a)=>a+v):/💲/u.test(t)?t.replace(/💲/u,"💲"+v+" "):t.replace(/\s*$/,"")+"\n💲"+v+"/Pax"}
+const thb=n=>n==null?"":n.toLocaleString("en-US")+" THB";
+const label=yes=>{const n=yes?+menu().combo:getPrice(W().header);return(yes?"Padel + Food Combo":"Padel")+(n==null?"":" – "+thb(n))};
+/* what a player pays: the amount the admin typed for them, or the price of what they picked */
+const owes=s=>!PADEL?null:s.amount!=null?s.amount:s.food?+menu().combo:getPrice(W().header);
+const withFood=t=>{if(!foodOn())return t;const L=String(t).split("\n"),i=L.findIndex(l=>/💲/u.test(l));L.splice(i<0?L.length:i+1,0,"🌮"+menu().combo+"/Pax with food");return L.join("\n")};
 const noFood=()=>({want:"",meal:"",drink:"",note:""});
-const foodMissing=f=>!f.want?"Choose padel only or padel + food.":f.want==="yes"&&!f.meal?"Choose your meal.":f.want==="yes"&&!f.drink?"Choose your drink.":"";
+const foodMissing=f=>!f.want?"Choose Padel or Padel + Food Combo.":f.want==="yes"&&!f.meal?"Choose your meal.":f.want==="yes"&&!f.drink?"Choose your drink.":"";
 /* keeps its own state in f, so typing or choosing never needs a page redraw. "dt-" keys hold the redraw back while a picker is open */
 function foodForm(f){const F=menu(),box=h("div",{class:"stack"}),hold=()=>{pickAt=Date.now()};
 const pick=(k,label,first,list)=>h("select",{"data-k":"dt-f"+k,"aria-label":label,onfocus:hold,onblur:()=>{pickAt=0},onchange:e=>{f[k]=e.target.value;pickAt=0;if(k==="want")more.hidden=f.want!=="yes"}},[h("option",{value:""},first),...list.map(o=>h("option",{value:o[0],selected:f[k]===o[0]},o[1]))]);
 const same=(L,v)=>(v&&!L.includes(v)?[...L,v]:L);
 const more=h("div",{class:"stack",hidden:f.want!=="yes"},[pick("meal","Your meal","Choose your meal",same(F.meals,f.meal).map((x,i)=>[x,(i<F.meals.length?"#"+(i+1)+" ":"")+x])),pick("drink","Your drink","Choose your drink",same(F.drinks,f.drink).map(x=>[x,x])),
 h("input",{class:"wide","data-k":"fnote",maxlength:200,placeholder:"Special request (optional)","aria-label":"Special request",value:f.note,oninput:e=>{f.note=e.target.value}})]);
-box.append(pick("want","Padel only or with food","Padel only or with food?",[["no",F.only],["yes",F.combo]]),more);return box}
-async function saveFood(id,f){const yes=f.want==="yes",o=yes?{meal:f.meal,drink:f.drink,note:f.note.trim()}:null;
-const{error}=org?await sb.from("tennis_signups").update({food:o}).eq("id",id):await sb.rpc("tennis_set_food",{p_id:id,p_token:tokens[id],p_meal:yes?f.meal:"",p_drink:yes?f.drink:"",p_note:yes?f.note:""});return error}
-function editFood(s){const o=s.food,f=o?{want:"yes",meal:o.meal,drink:o.drink,note:o.note||""}:noFood(),d=h("dialog",{class:"dlg"}),x=()=>{d.close();d.remove()},msg=h("p",{class:"warn",role:"status"});
-const go=h("button",{class:"btn",type:"button",onclick:async()=>{const m=foodMissing(f);if(m){msg.textContent=m;return}go.disabled=true;const e=await saveFood(s.id,f);if(e){msg.textContent="Not saved: "+(e.message||e);go.disabled=false;return}x();await refresh();flash("Food order saved.")}},"Save");
-d.append(h("h2",{},"Food for "+s.name),foodForm(f),msg,h("div",{class:"row"},[go,h("button",{class:"btn x",type:"button",onclick:x},"Close")]));document.body.append(d);d.showModal()}
+box.append(pick("want","Padel or Padel + Food Combo","Choose Padel or Padel + Food Combo",[["no",label(false)],["yes",label(true)]]),more);return box}
+async function saveFood(id,f,amount){const yes=f.want==="yes",o=yes?{meal:f.meal,drink:f.drink,note:f.note.trim()}:null;
+const{error}=org?await sb.from("tennis_signups").update({food:o,amount:amount==null?null:amount}).eq("id",id):await sb.rpc("tennis_set_food",{p_id:id,p_token:tokens[id],p_meal:yes?f.meal:"",p_drink:yes?f.drink:"",p_note:yes?f.note:""});return error}
+function editFood(s){const o=s.food,f=o?{want:"yes",meal:o.meal,drink:o.drink,note:o.note||""}:Object.assign(noFood(),{want:"no"}),d=h("dialog",{class:"dlg"}),x=()=>{d.close();d.remove()},msg=h("p",{class:"warn",role:"status"});
+const amt=org&&h("input",{class:"wide",type:"number",inputmode:"numeric",min:0,max:100000,"aria-label":"Amount to pay",placeholder:"Automatic",value:s.amount==null?"":s.amount});
+const go=h("button",{class:"btn",type:"button",onclick:async()=>{const m=foodOn()&&foodMissing(f);if(m){msg.textContent=m;return}go.disabled=true;const e=await saveFood(s.id,f,amt&&amt.value!==""?clamp(Math.max(0,+amt.value)+1,1,100001)-1:null);if(e){msg.textContent="Not saved: "+(e.message||e);go.disabled=false;return}x();await refresh();flash("Saved.")}},"Save");
+d.append(h("h2",{},s.name),foodOn()&&foodForm(f)||"",amt?h("label",{class:"note"},["Amount to pay in THB (leave empty for the automatic price)",amt]):"",msg,h("div",{class:"row"},[go,h("button",{class:"btn x",type:"button",onclick:x},"Close")]));document.body.append(d);d.showModal()}
 const foodText=o=>{const i=menu().meals.indexOf(o.meal);return(i<0?"":"#"+(i+1)+" ")+o.meal+(o.drink?" · "+o.drink:"")+(o.note?" · “"+o.note+"”":"")};
-function foodAdmin(main){const F=menu(),set=(k,v)=>{W().food=Object.assign(menu(),{[k]:v});put("week")},rows=t=>t.split("\n").map(x=>x.trim()).filter(Boolean),on=foodOn();
-const tog=h("button",{class:"sm"+(on?" on":""),type:"button","aria-pressed":String(on),onclick:()=>{set("on",!on);render()}},on?"Food orders on ✓":"Turn on food orders");
-const text=(k,l)=>h("label",{class:"note"},[l,h("input",{class:"wide","data-k":"fd-"+k,maxlength:80,value:F[k],oninput:e=>set(k,e.target.value)})]);
-const list=(k,l,n)=>h("label",{class:"note"},[l,h("textarea",{"data-k":"fd-"+k,rows:4,style:"min-height:0",onfocus:()=>{ui.menuText={k,v:F[k].join("\n")}},onblur:()=>{ui.menuText=null},value:ui.menuText&&ui.menuText.k===k?ui.menuText.v:F[k].join("\n"),oninput:e=>{ui.menuText={k,v:e.target.value};set(k,rows(e.target.value).map(x=>x.slice(0,n)))}})]);
-const out=[h("h2",{},["Food",h("span",{class:"org"},"Admin")]),h("div",{class:"card adm stack"},[tog,on&&h("details",{open:ui.menuOpen,ontoggle:e=>{ui.menuOpen=e.target.open}},[h("summary",{},"Menu and prices"),text("only","Without food"),text("combo","With food"),list("meals","Meals, one per line",80),list("drinks","Drinks, one per line",40)]),
-on&&h("pre",{style:"font-size:14px;max-height:none"},kitchen(main)),on&&h("button",{class:"btn",type:"button",onclick:async()=>{try{await navigator.clipboard.writeText(kitchen(main));flash("Food order copied.")}catch(e){flash("Select the text above and copy it.")}}},"Copy order for the kitchen")])];return out}
+function priceCard(){const F=menu(),on=foodOn(),set=(k,v)=>{W().food=Object.assign(menu(),{[k]:v});put("week")},rows=t=>t.split("\n").map(x=>x.trim()).filter(Boolean);
+const hero=()=>{const x=$("m").querySelector(".hero");if(x)x.replaceWith(heroCard())};
+const money=(k,l,v,save)=>h("label",{},[l,h("input",{class:"wide",type:"number",inputmode:"numeric",min:0,max:100000,"data-k":"fd-"+k,value:v,placeholder:"0",oninput:e=>{const n=num(e.target.value);if(n==null||n<0)return;save(Math.min(100000,Math.round(n)));hero()},onchange:()=>setTimeout(render,300)})]); // wait, or the redraw swallows the tap that left this box
+const list=(k,l,n)=>h("label",{class:"note"},[l,h("textarea",{"data-k":"fd-"+k,rows:5,style:"min-height:0",onfocus:()=>{ui.menuText={k,v:menu()[k].join("\n")}},onblur:()=>{ui.menuText=null},value:ui.menuText&&ui.menuText.k===k?ui.menuText.v:F[k].join("\n"),oninput:e=>{ui.menuText={k,v:e.target.value};set(k,rows(e.target.value).map(x=>x.slice(0,n)))}})]);
+return h("div",{class:"card adm stack when"},[h("div",{class:"ct"},"Price and food"),
+h("div",{class:"f"},[money("price","Padel, THB per person",getPrice(W().header),n=>{W().header=setPrice(W().header,n);put("week")}),on&&money("combo","Padel + Food Combo, THB",F.combo,n=>set("combo",n))]),
+h("button",{class:"sm"+(on?" on":""),type:"button","aria-pressed":String(on),onclick:()=>{set("on",!on);render()}},on?"Food orders on ✓":"Turn on food orders"),
+on&&list("meals","Food choices, one per line",80),on&&list("drinks","Drink choices, one per line",40),
+h("p",{class:"note"},"Each player's amount updates by itself. To charge one player a different amount, tap Edit next to their name.")])}
+function foodAdmin(main){if(!foodOn())return[];
+return[h("h2",{},["Food order",h("span",{class:"org"},"Admin")]),h("div",{class:"card adm stack"},[h("pre",{style:"font-size:14px;max-height:none"},kitchen(main)),
+h("button",{class:"btn",type:"button",onclick:async()=>{try{await navigator.clipboard.writeText(kitchen(main));flash("Food order copied.")}catch(e){flash("Select the text above and copy it.")}}},"Copy order for the kitchen")])]}
 function kitchen(main){const L=main.filter(s=>s.food),n=(k,all)=>[...new Set([...all,...L.map(s=>s.food[k])])].map(v=>[v,L.filter(s=>s.food[k]===v).length]).filter(x=>x[0]&&x[1]).map(x=>x[1]+" × "+x[0]);
 if(!L.length)return"No food orders yet.";return["FOOD ORDER ("+L.length+")",...n("meal",menu().meals),"","DRINKS",...n("drink",menu().drinks),"","BY PLAYER",...L.map(s=>s.name+": "+foodText(s.food))].join("\n")}
 
@@ -190,14 +206,16 @@ async function viewSlip(s){const a=await sb.from("tennis_signup_private").select
 const u=await sb.storage.from("tennis-slips").createSignedUrl(p,300);if(u.error)return err("Could not open slip",u.error);
 const d=h("dialog",{class:"dlg"});const x=()=>{d.close();d.remove()};d.append(h("h2",{},s.name),h("img",{src:u.data.signedUrl,alt:"Payment slip from "+s.name}),h("div",{class:"row"},[h("button",{class:"btn",onclick:()=>{x();setSign(s.id,{paid:true})}},"Mark as paid"),h("button",{class:"btn x",onclick:x},"Close")]));document.body.append(d);d.showModal()}
 function signRow(s,i){const mine=tokens[s.id];return h("div",{class:"li"},[h("span",{class:"n"},i+1),h("b",{},[s.name,s.food&&h("span",{class:"note",style:"display:block;margin:2px 0 0;font-weight:500"},"🌮 "+foodText(s.food))]),
+owes(s)!=null&&h("span",{class:"amt",style:"font-weight:800;white-space:nowrap"},thb(owes(s))),
+PADEL&&(org||mine)&&h("i",{style:"flex:0 0 100%;height:0;margin-top:-8px"}), // buttons go on their own line
 s.paid?!org&&h("em",{class:"bd ok"},"Paid"):s.slip_at&&!org&&h("em",{class:"bd p"},"Slip sent"),
 org&&s.slip_at&&h("button",{class:"sm",onclick:()=>viewSlip(s)},"View slip"),
 org&&h("button",{class:"sm"+(s.paid?" on":""),"aria-pressed":String(s.paid),onclick:()=>setSign(s.id,{paid:!s.paid})},s.paid?"Paid ✓":"Mark paid"),
-foodOn()&&(org||mine)&&h("button",{class:"sm",type:"button",onclick:()=>editFood(s)},"Food"),
+PADEL&&(org||foodOn()&&mine)&&h("button",{class:"sm",type:"button",onclick:()=>editFood(s)},org?"Edit":"Food"),
 (org||mine)&&sure("rm"+s.id,org?"✕":"Cancel","Tap again to "+(org?"remove":"cancel"),async()=>{
 if(org)return setSign(s.id,{cancelled_at:iso()});const{error}=await sb.rpc("tennis_cancel",{p_id:s.id,p_token:mine});if(error)return flash(error.message);delete tokens[s.id];await refresh();flash("You're off the list. Late cancellations still pay unless a replacement is found.")},"sm")])}
 function vSign(m){const d=W(),a=active(),c=cap(),main=a.slice(0,c),wait=a.slice(c),full=a.length>=c;
-m.append(heroCard());if(org)m.append(whenCard());
+m.append(heroCard());if(org){m.append(whenCard());if(PADEL)m.append(priceCard())}
 m.append(h("h2",{},"Signup"),editable("rules",ev.week,"week","card"));
 m.append(h("div",{class:"card stack"},[h("input",{class:"wide","data-k":"nm",placeholder:"Your name",maxlength:40,"aria-label":"Your name",autocomplete:"name",value:ui.name,oninput:e=>{ui.name=e.target.value},onkeydown:e=>{if(e.key==="Enter")join()}}),foodOn()&&foodForm(ui.food),
 h("button",{class:"btn",style:"width:100%",onclick:join},full?"Join the waiting list":"Sign up"),full&&h("p",{class:"note"},"The list is full. If someone cancels, the first person waiting moves up automatically.")]));
