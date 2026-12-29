@@ -20,7 +20,7 @@ const sb=window.supabase&&CFG.SUPABASE_URL?window.supabase.createClient(CFG.SUPA
 const $=id=>document.getElementById(id),iso=()=>new Date().toISOString(),clone=x=>JSON.parse(JSON.stringify(x));
 let org=false,tab="sign",sub="play",conn="wait",lastT=0,boot=false,setup=false,toastT;
 let ev={week:null,mini:null},hist=null,ro=null,signs=[],scores={},pdb=[],sync=null,tokens={};
-let dirty={},seq={week:0,mini:0},timers={},touched={},ui={edit:{},arm:"",name:"",newMini:"",msg:"",busy:false,sel:null,slipFor:"",slipBusy:false};
+let dirty={},seq={week:0,mini:0},timers={},touched={},ui={edit:{},arm:"",name:"",newMini:"",msg:"",busy:false,food:{want:"",meal:"",drink:"",note:""},menuOpen:false,menuText:null,sel:null,slipFor:"",slipBusy:false};
 try{tokens=JSON.parse(localStorage.getItem("tennis-signups")||"{}")}catch(e){}
 const W=()=>ev.week&&ev.week.data,M=()=>(ro||ev.mini||{data:D_MINI}).data;
 const ed=()=>org&&!ro&&!!ev.mini;
@@ -149,31 +149,62 @@ const hero=$("m").querySelector(".hero");if(hero)hero.replaceWith(heroCard())}})
 box.append(h("div",{class:"ct"},"Date and time"),inp("date","date","Date"),h("div",{class:"f"},[inp("from","time","Start"),inp("to","time","End")]),h("p",{class:"note"},"The day of the week is added for you. Everyone sees the change right away."));return box}
 const heroCard=()=>editable("header",ev.week,"week","hero",h("label",{class:"note"},["Google Maps link for the 📍 line",h("input",{class:"wide","data-k":"map",value:W().map,oninput:e=>{W().map=e.target.value.trim();put("week")}})]));
 
+/* ---------- food orders (padel; the admin turns them on for a session) ----------
+The menu lives in the event text data, each order in the "food" column of its sign-up. Needs db/food-orders.sql. */
+const D_FOOD={on:false,only:"Padel only – 550 THB",combo:"Padel + Food Combo – 800 THB",meals:["Two Tacos from the menu","Chicken Burger","Healthy Chicken Bento","Healthy Beef Bento"],drinks:["Lemon Tea","Lemonade","Coke","Soda Water"]};
+const menu=()=>Object.assign(clone(D_FOOD),W().food||{}),foodOn=()=>PADEL&&!!menu().on;
+const noFood=()=>({want:"",meal:"",drink:"",note:""});
+const foodMissing=f=>!f.want?"Choose padel only or padel + food.":f.want==="yes"&&!f.meal?"Choose your meal.":f.want==="yes"&&!f.drink?"Choose your drink.":"";
+/* keeps its own state in f, so typing or choosing never needs a page redraw. "dt-" keys hold the redraw back while a picker is open */
+function foodForm(f){const F=menu(),box=h("div",{class:"stack"}),hold=()=>{pickAt=Date.now()};
+const pick=(k,label,first,list)=>h("select",{"data-k":"dt-f"+k,"aria-label":label,onfocus:hold,onblur:()=>{pickAt=0},onchange:e=>{f[k]=e.target.value;pickAt=0;if(k==="want")more.hidden=f.want!=="yes"}},[h("option",{value:""},first),...list.map(o=>h("option",{value:o[0],selected:f[k]===o[0]},o[1]))]);
+const same=(L,v)=>(v&&!L.includes(v)?[...L,v]:L);
+const more=h("div",{class:"stack",hidden:f.want!=="yes"},[pick("meal","Your meal","Choose your meal",same(F.meals,f.meal).map((x,i)=>[x,(i<F.meals.length?"#"+(i+1)+" ":"")+x])),pick("drink","Your drink","Choose your drink",same(F.drinks,f.drink).map(x=>[x,x])),
+h("input",{class:"wide","data-k":"fnote",maxlength:200,placeholder:"Special request (optional)","aria-label":"Special request",value:f.note,oninput:e=>{f.note=e.target.value}})]);
+box.append(pick("want","Padel only or with food","Padel only or with food?",[["no",F.only],["yes",F.combo]]),more);return box}
+async function saveFood(id,f){const yes=f.want==="yes",o=yes?{meal:f.meal,drink:f.drink,note:f.note.trim()}:null;
+const{error}=org?await sb.from("tennis_signups").update({food:o}).eq("id",id):await sb.rpc("tennis_set_food",{p_id:id,p_token:tokens[id],p_meal:yes?f.meal:"",p_drink:yes?f.drink:"",p_note:yes?f.note:""});return error}
+function editFood(s){const o=s.food,f=o?{want:"yes",meal:o.meal,drink:o.drink,note:o.note||""}:noFood(),d=h("dialog",{class:"dlg"}),x=()=>{d.close();d.remove()},msg=h("p",{class:"warn",role:"status"});
+const go=h("button",{class:"btn",type:"button",onclick:async()=>{const m=foodMissing(f);if(m){msg.textContent=m;return}go.disabled=true;const e=await saveFood(s.id,f);if(e){msg.textContent="Not saved: "+(e.message||e);go.disabled=false;return}x();await refresh();flash("Food order saved.")}},"Save");
+d.append(h("h2",{},"Food for "+s.name),foodForm(f),msg,h("div",{class:"row"},[go,h("button",{class:"btn x",type:"button",onclick:x},"Close")]));document.body.append(d);d.showModal()}
+const foodText=o=>{const i=menu().meals.indexOf(o.meal);return(i<0?"":"#"+(i+1)+" ")+o.meal+(o.drink?" · "+o.drink:"")+(o.note?" · “"+o.note+"”":"")};
+function foodAdmin(main){const F=menu(),set=(k,v)=>{W().food=Object.assign(menu(),{[k]:v});put("week")},rows=t=>t.split("\n").map(x=>x.trim()).filter(Boolean),on=foodOn();
+const tog=h("button",{class:"sm"+(on?" on":""),type:"button","aria-pressed":String(on),onclick:()=>{set("on",!on);render()}},on?"Food orders on ✓":"Turn on food orders");
+const text=(k,l)=>h("label",{class:"note"},[l,h("input",{class:"wide","data-k":"fd-"+k,maxlength:80,value:F[k],oninput:e=>set(k,e.target.value)})]);
+const list=(k,l,n)=>h("label",{class:"note"},[l,h("textarea",{"data-k":"fd-"+k,rows:4,style:"min-height:0",onfocus:()=>{ui.menuText={k,v:F[k].join("\n")}},onblur:()=>{ui.menuText=null},value:ui.menuText&&ui.menuText.k===k?ui.menuText.v:F[k].join("\n"),oninput:e=>{ui.menuText={k,v:e.target.value};set(k,rows(e.target.value).map(x=>x.slice(0,n)))}})]);
+const out=[h("h2",{},["Food",h("span",{class:"org"},"Admin")]),h("div",{class:"card adm stack"},[tog,on&&h("details",{open:ui.menuOpen,ontoggle:e=>{ui.menuOpen=e.target.open}},[h("summary",{},"Menu and prices"),text("only","Without food"),text("combo","With food"),list("meals","Meals, one per line",80),list("drinks","Drinks, one per line",40)]),
+on&&h("pre",{style:"font-size:14px;max-height:none"},kitchen(main)),on&&h("button",{class:"btn",type:"button",onclick:async()=>{try{await navigator.clipboard.writeText(kitchen(main));flash("Food order copied.")}catch(e){flash("Select the text above and copy it.")}}},"Copy order for the kitchen")])];return out}
+function kitchen(main){const L=main.filter(s=>s.food),n=(k,all)=>[...new Set([...all,...L.map(s=>s.food[k])])].map(v=>[v,L.filter(s=>s.food[k]===v).length]).filter(x=>x[0]&&x[1]).map(x=>x[1]+" × "+x[0]);
+if(!L.length)return"No food orders yet.";return["FOOD ORDER ("+L.length+")",...n("meal",menu().meals),"","DRINKS",...n("drink",menu().drinks),"","BY PLAYER",...L.map(s=>s.name+": "+foodText(s.food))].join("\n")}
+
 /* ---------- section 1: sign up ---------- */
 const active=()=>signs.filter(s=>!s.cancelled_at);
 const cap=()=>Math.max(1,+W().max||1);
-async function join(){const n=ui.name.trim();if(!n)return flash("Type your name first.");const wait=active().length>=cap();
+async function join(){const n=ui.name.trim();if(!n)return flash("Type your name first.");const f=ui.food,miss=foodOn()&&foodMissing(f);if(miss)return flash(miss);const wait=active().length>=cap();
 const{data,error}=await sb.rpc("tennis_signup",{p_event:ev.week.id,p_name:n});if(error)return flash(error.message);
 if(data){tokens[data.id]=data.token;try{localStorage.setItem("tennis-signups",JSON.stringify(tokens))}catch(e){}}
-ui.name="";ui.slipFor=org?"":data.id;await refresh();flash(wait?n+" is on the waiting list.":n+" is signed up. See you on court!")}
+let bad=null;if(foodOn()&&f.want==="yes")bad=await saveFood(data.id,f);
+ui.food=noFood();ui.name="";ui.slipFor=org?"":data.id;await refresh();flash(bad?n+" is signed up, but the food order was not saved. Tap Food next to the name to try again.":wait?n+" is on the waiting list.":n+" is signed up. See you on court!")}
 async function setSign(id,o){const{error}=await sb.from("tennis_signups").update(o).eq("id",id);if(error)err("Save failed",error);await refresh()}
 async function viewSlip(s){const a=await sb.from("tennis_signup_private").select("slip_path").eq("signup_id",s.id);const p=a.data&&a.data[0]&&a.data[0].slip_path;if(!p)return flash("No slip found.");
 const u=await sb.storage.from("tennis-slips").createSignedUrl(p,300);if(u.error)return err("Could not open slip",u.error);
 const d=h("dialog",{class:"dlg"});const x=()=>{d.close();d.remove()};d.append(h("h2",{},s.name),h("img",{src:u.data.signedUrl,alt:"Payment slip from "+s.name}),h("div",{class:"row"},[h("button",{class:"btn",onclick:()=>{x();setSign(s.id,{paid:true})}},"Mark as paid"),h("button",{class:"btn x",onclick:x},"Close")]));document.body.append(d);d.showModal()}
-function signRow(s,i){const mine=tokens[s.id];return h("div",{class:"li"},[h("span",{class:"n"},i+1),h("b",{},s.name),
+function signRow(s,i){const mine=tokens[s.id];return h("div",{class:"li"},[h("span",{class:"n"},i+1),h("b",{},[s.name,s.food&&h("span",{class:"note",style:"display:block;margin:2px 0 0;font-weight:500"},"🌮 "+foodText(s.food))]),
 s.paid?!org&&h("em",{class:"bd ok"},"Paid"):s.slip_at&&!org&&h("em",{class:"bd p"},"Slip sent"),
 org&&s.slip_at&&h("button",{class:"sm",onclick:()=>viewSlip(s)},"View slip"),
 org&&h("button",{class:"sm"+(s.paid?" on":""),"aria-pressed":String(s.paid),onclick:()=>setSign(s.id,{paid:!s.paid})},s.paid?"Paid ✓":"Mark paid"),
+foodOn()&&(org||mine)&&h("button",{class:"sm",type:"button",onclick:()=>editFood(s)},"Food"),
 (org||mine)&&sure("rm"+s.id,org?"✕":"Cancel","Tap again to "+(org?"remove":"cancel"),async()=>{
 if(org)return setSign(s.id,{cancelled_at:iso()});const{error}=await sb.rpc("tennis_cancel",{p_id:s.id,p_token:mine});if(error)return flash(error.message);delete tokens[s.id];await refresh();flash("You're off the list. Late cancellations still pay unless a replacement is found.")},"sm")])}
 function vSign(m){const d=W(),a=active(),c=cap(),main=a.slice(0,c),wait=a.slice(c),full=a.length>=c;
 m.append(heroCard());if(org)m.append(whenCard());
 m.append(h("h2",{},"Signup"),editable("rules",ev.week,"week","card"));
-m.append(h("div",{class:"card stack"},[h("input",{class:"wide","data-k":"nm",placeholder:"Your name",maxlength:40,"aria-label":"Your name",autocomplete:"name",value:ui.name,oninput:e=>{ui.name=e.target.value},onkeydown:e=>{if(e.key==="Enter")join()}}),
+m.append(h("div",{class:"card stack"},[h("input",{class:"wide","data-k":"nm",placeholder:"Your name",maxlength:40,"aria-label":"Your name",autocomplete:"name",value:ui.name,oninput:e=>{ui.name=e.target.value},onkeydown:e=>{if(e.key==="Enter")join()}}),foodOn()&&foodForm(ui.food),
 h("button",{class:"btn",style:"width:100%",onclick:join},full?"Join the waiting list":"Sign up"),full&&h("p",{class:"note"},"The list is full. If someone cancels, the first person waiting moves up automatically.")]));
 m.append(h("h2",{},["Players",h("small",{},main.length+" / "+c),org&&h("span",{class:"org"},"Admin")]));
 if(org)m.append(h("div",{class:"card adm f"},[h("label",{},["Player limit",h("input",{class:"wide",type:"number",min:1,max:100,"data-k":"max",value:d.max,oninput:e=>{const v=num(e.target.value);if(v>0){d.max=clamp(v,1,100);put("week")}},onchange:()=>render()})]),h("label",{},["Paid",h("div",{style:"font-size:22px;color:var(--ink);padding-top:8px"},main.filter(s=>s.paid).length+" / "+main.length)])]));
 m.append(h("div",{class:"card"},main.length?main.map(signRow):h("p",{class:"note"},"No one yet. Be the first!")));
+if(org&&PADEL)m.append(...foodAdmin(main));
 m.append(h("h2",{},["Waiting list",h("small",{},wait.length||"")]),h("div",{class:"card"},wait.length?wait.map(signRow):h("p",{class:"note"},"No one waiting.")));
 m.append(...payCard());
 if(!org)return;const gone=signs.filter(s=>s.cancelled_at);
