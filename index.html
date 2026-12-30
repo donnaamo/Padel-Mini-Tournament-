@@ -114,10 +114,13 @@ function h(t,a,c){const e=document.createElement(t);for(const k in(a||{})){if(k=
 ([].concat(c==null?[]:c)).forEach(x=>e.append(x&&x.nodeType?x:document.createTextNode(x)));return e}
 function flash(msg){let t=document.getElementById("toast");if(!t){t=h("div",{id:"toast",class:"toast"});document.body.append(t)}t.textContent=msg;t.style.display="block";clearTimeout(toastT);toastT=setTimeout(()=>t.style.display="none",4500)}
 function ago(t){const d=Math.max(0,Math.round((Date.now()-t)/1000));return d<5?"just now":d<60?d+"s ago":d<3600?Math.floor(d/60)+" min ago":Math.floor(d/3600)+" h ago"}
+/* Players see "Live" and the last update only while the tournament is being played: some scores in, not all, the latest under 3 hours old.
+It follows scores alone, so other admin edits never show. */
+function inPlay(){if(ro||!tid||!lastT||Date.now()-lastT>108e5)return false;for(let r=0;r<4;r++)for(let i=0;i<3;i++)if(mst(r+"-"+i)!=="c")return true;return false}
 function paint(){const e=document.getElementById("stat");if(!e)return;
 const L={live:["live","Live"],wait:["wait","Connecting…"],off:["off","Offline – reconnecting"],na:["off",cfgOk?"Live data unavailable":"Not configured yet"]}[conn];
-const tt=lastT?new Date(lastT).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",second:"2-digit"})+" ("+ago(lastT)+")":"none yet";
-e.replaceChildren(h("span",{},[h("span",{class:"dot "+L[0]}),L[1]]),h("span",{},"Last update: "+tt),h("span",{class:org?"org":""},org?"Admin":"View only"))}
+const on=inPlay();
+e.replaceChildren(...[(on||L[0]==="off")&&h("span",{},[h("span",{class:"dot "+L[0]}),L[1]]),on&&h("span",{},"Last score: "+ago(lastT)),org&&h("span",{class:"org"},"Admin")].filter(Boolean))}
 setInterval(()=>{try{paint()}catch(e){}},1000);
 addEventListener("offline",()=>{conn="off";paint()});addEventListener("online",()=>{conn="wait";paint();refresh()});
 const mst=k=>{const a=st.s[k]||[],x=num(a[0]),y=num(a[1]);return x!=null&&y!=null?"c":(x!=null||y!=null)?"i":"u"};
@@ -138,7 +141,7 @@ function saveS(k){touched[k]=Date.now();if(!sb||!tid)return;clearTimeout(tmS[k])
 const{error}=await sb.from("scores").upsert({tournament_id:tid,match_key:k,a:a[0],b:a[1],updated_at:iso()},{onConflict:"tournament_id,match_key"});if(error)flash("Save failed: "+error.message)},250)}
 function applyRow(r){st.names=DEF.map((x,i)=>(r&&r.names&&typeof r.names[i]==="string")?r.names[i]:x);st.c=(r&&r.courts)||{}}
 async function loadScores(id){const{data,error}=await sb.from("scores").select("*").eq("tournament_id",id);if(error)throw error;const n={};let m=0;data.forEach(x=>{n[x.match_key]=[x.a,x.b];m=Math.max(m,Date.parse(x.updated_at)||0)});return{n,m}}
-async function show(r){cur=r;tid=r?r.id:null;applyRow(r);st.s={};lastT=0;if(r){const{n,m}=await loadScores(r.id);st.s=n;lastT=Math.max(m,Date.parse(r.updated_at)||0)}boot=true;render();paint()}
+async function show(r){cur=r;tid=r?r.id:null;applyRow(r);st.s={};lastT=0;if(r){const{n,m}=await loadScores(r.id);st.s=n;lastT=m}boot=true;render();paint()}
 async function refresh(){if(!sb||ro)return;
 try{const{data,error}=await sb.from("tournaments").select("*").eq("status","active").order("created_at",{ascending:false}).limit(1);if(error)throw error;const r=data[0]||null;
 if((r&&r.id)!==tid||!boot){await show(r);return}
@@ -146,12 +149,12 @@ if(!r)return;
 const busy=document.activeElement&&document.activeElement.tagName==="INPUT";
 if(!busy)applyRow(r);cur=r;
 const{n,m}=await loadScores(r.id);Object.keys(touched).forEach(k=>{if(Date.now()-touched[k]<2500&&st.s[k])n[k]=st.s[k]});
-st.s=n;lastT=Math.max(m,Date.parse(r.updated_at)||0);render();paint()}catch(e){conn="off";paint()}}
+st.s=n;lastT=m;render();paint()}catch(e){conn="off";paint()}}
 function subscribe(){
 sb.channel("padel-live")
 .on("postgres_changes",{event:"*",schema:"public",table:"scores"},p=>{if(ro)return;const r=p.eventType==="DELETE"?p.old:p.new;if(!r||r.tournament_id!==tid)return;const k=r.match_key;
 if(p.eventType==="DELETE")delete st.s[k];else if(!(touched[k]&&Date.now()-touched[k]<2500))st.s[k]=[r.a,r.b];
-lastT=Math.max(lastT,Date.parse(r.updated_at)||Date.now());render();paint()})
+if(p.eventType!=="DELETE")lastT=Math.max(lastT,Date.parse(r.updated_at)||0);render();paint()})
 .on("postgres_changes",{event:"*",schema:"public",table:"tournaments"},()=>{refresh()})
 .subscribe(s=>{conn=s==="SUBSCRIBED"?"live":(s==="CHANNEL_ERROR"||s==="TIMED_OUT"||s==="CLOSED")?"off":"wait";paint();if(s==="SUBSCRIBED")refresh()})}
 async function initAuth(){const{data}=await sb.auth.getSession();org=!!(data&&data.session);
@@ -204,7 +207,7 @@ for(let r=0;r<4;r++)for(let i=0;i<3;i++)if(mst(r+"-"+i)!=="c")return null;
 const w=num(s[0])>num(s[1])?0:1,g=x=>f.m[0][w].includes(x.n)?0:f.m[0][1-w].includes(x.n)?1:2;
 return ranks().map((x,i)=>({x,i,g:g(x),t:x.pts+(pf[x.n]||0)})).sort((a,b)=>a.g-b.g||(a.g===2?b.t-a.t:0)||a.i-b.i).map(o=>o.x)}
 function vBoard(m){
-m.append(h("h2",{},[h("span",{class:"live"}),"Live Scoreboard"]));
+m.append(h("h2",{},inPlay()?[h("span",{class:"live"}),"Live Scoreboard"]:"Scoreboard"));
 const rk=ranks(),f=r4();
 {const s0=st.s["3-0"];
 if(mst("3-0")==="c"&&num(s0[0])!==num(s0[1])){const w=num(s0[0])>num(s0[1])?0:1;

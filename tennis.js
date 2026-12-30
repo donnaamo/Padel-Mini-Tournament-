@@ -41,7 +41,7 @@ if(error)err("Save failed",error);if(dirty[kind]===n){dirty[kind]=0;seq[kind]++}
 function saveScore(k){touched[k]=Date.now();clearTimeout(timers[k]);const id=ev.mini.id;timers[k]=setTimeout(async()=>{const a=scores[k]||[null,null];
 const{error}=await sb.from("tennis_scores").upsert({event_id:id,match_key:k,a:a[0],b:a[1],updated_at:iso()},{onConflict:"event_id,match_key"});if(error)err("Save failed",error)},250)}
 const fill=r=>(r.data=Object.assign(clone(r.kind==="mini"?D_MINI:D_WEEK),r.data||{}),r);
-async function getScores(id){const{data,error}=await sb.from("tennis_scores").select("*").eq("event_id",id);if(error)throw error;const n={};data.forEach(x=>{n[x.match_key]=[x.a,x.b];lastT=Math.max(lastT,Date.parse(x.updated_at)||0)});return n}
+async function getScores(id){const{data,error}=await sb.from("tennis_scores").select("*").eq("event_id",id);if(error)throw error;const n={};let t=0;data.forEach(x=>{n[x.match_key]=[x.a,x.b];t=Math.max(t,Date.parse(x.updated_at)||0)});lastT=t;return n}
 let loading=null,again=false;
 function refresh(){if(!sb)return;if(loading){again=true;return loading}loading=load().finally(()=>{loading=null;if(again){again=false;refresh()}});return loading}
 async function load(){const s0={...seq};try{
@@ -52,7 +52,7 @@ setup=false;
 const got={};for(const k of["week","mini"]){const x=data.find(x=>x.kind===DBKIND[k]&&!(PADEL&&k==="mini"));got[k]=x?fill(x):null}
 let list=[];if(got.week){const q=await sb.from("tennis_signups").select("*").eq("event_id",got.week.id).order("created_at",{ascending:true});if(q.error)throw q.error;list=q.data}
 const sc=!ro&&got.mini?await getScores(got.mini.id):{};
-for(const k of["week","mini"]){const x=got[k];if(!x){ev[k]=null;continue}lastT=Math.max(lastT,Date.parse(x.updated_at)||0);if((!dirty[k]&&seq[k]===s0[k])||!ev[k]||ev[k].id!==x.id)ev[k]=x}
+for(const k of["week","mini"]){const x=got[k];if(!x){ev[k]=null;continue}if((!dirty[k]&&seq[k]===s0[k])||!ev[k]||ev[k].id!==x.id)ev[k]=x}
 signs=list;
 if(!ro){Object.keys(touched).forEach(k=>{if(Date.now()-touched[k]<2500&&scores[k])sc[k]=scores[k]});scores=sc}
 if(conn==="off")conn="live";boot=true;render()}catch(e){conn="off";boot=true;render()}}
@@ -141,12 +141,18 @@ const withDay=text=>{const w=getWhen(text);return w.date?setWhen(text,{date:w.da
 const shift=(v,n)=>{const[H,M]=v.split(":").map(Number);return two(Math.max(0,Math.min(23,H+n)))+":"+two(M)};
 let pickAt=0; // while a picker is open the page is not redrawn, or the phone would close it
 const picking=()=>{const a=document.activeElement;return!!(a&&/^dt-/.test(a.getAttribute("data-k")||"")&&Date.now()-pickAt<30000)};
-function whenCard(){const w=getWhen(W().header),box=h("div",{class:"card adm stack when"});
-const inp=(k,type,label)=>h("label",{},[label,h("input",{class:"wide",type,"data-k":"dt-"+k,value:w[k],onfocus:()=>{pickAt=Date.now()},onblur:()=>setTimeout(render,0),oninput:e=>{pickAt=Date.now();const v=e.target.value,o=getWhen(W().header);if(!v||(k==="date"&&v<"2000"))return;
+/* plain dropdowns: with large phone text, Android's own date and clock popups push their "Set" button off the screen */
+function whenList(k,v){const L=[];if(k==="date"){const t=new Date();for(let i=0;i<120;i++){const d=new Date(t.getFullYear(),t.getMonth(),t.getDate()+i);L.push(d.getFullYear()+"-"+two(d.getMonth()+1)+"-"+two(d.getDate()))}}
+else for(let m=300;m<1440;m+=15)L.push(two(Math.floor(m/60))+":"+two(m%60));
+if(v&&!L.includes(v)){L.push(v);L.sort()}
+const txt=x=>{if(k==="date"){const[y,m,d]=x.split("-").map(Number);return DAYS[new Date(Date.UTC(y,m-1,d)).getUTCDay()].slice(0,3)+", "+d+" "+MON[m-1]+" "+y}const[H,M]=x.split(":");return(H%12||12)+":"+M+(H<12?" AM":" PM")};
+return[!v&&h("option",{value:"",selected:true},"Choose"),...L.map(x=>h("option",{value:x,selected:x===v},txt(x)))].filter(Boolean)}
+function whenCard(){const w=getWhen(W().header),box=h("div",{class:"card adm stack when"}),hold=()=>{pickAt=Date.now()};
+const inp=(k,label)=>h("label",{},[label,h("select",{"data-k":"dt-"+k,onpointerdown:hold,onkeydown:hold,onblur:()=>{pickAt=0;setTimeout(render,0)},onchange:e=>{pickAt=0;const v=e.target.value,o=getWhen(W().header);if(!v)return;
 o[k]=v;if(k==="from"&&!(o.to>v))o.to=shift(v,2);if(k==="to"&&!(o.from&&o.from<v))o.from=shift(v,-2);
-W().header=setWhen(W().header,o);put("week");for(const x of["from","to"]){const q=box.querySelector('[data-k="dt-'+x+'"]');if(q!==e.target)q.value=o[x]}
-const hero=$("m").querySelector(".hero");if(hero)hero.replaceWith(heroCard())}})]);
-box.append(h("div",{class:"ct"},"Date and time"),inp("date","date","Date"),h("div",{class:"f"},[inp("from","time","Start"),inp("to","time","End")]),h("p",{class:"note"},"The day of the week is added for you. Everyone sees the change right away."));return box}
+W().header=setWhen(W().header,o);put("week");for(const x of["from","to"]){const q=box.querySelector('[data-k="dt-'+x+'"]');if(q!==e.target)q.replaceChildren(...whenList(x,o[x]))}
+const hero=$("m").querySelector(".hero");if(hero)hero.replaceWith(heroCard())}},whenList(k,w[k]))]);
+box.append(h("div",{class:"ct"},"Date and time"),inp("date","Date"),h("div",{class:"f"},[inp("from","Start"),inp("to","End")]),h("p",{class:"note"},"The day of the week is added for you. Everyone sees the change right away."));return box}
 const heroCard=()=>editable("header",ev.week,"week","hero",h("label",{class:"note"},["Google Maps link for the 📍 line",h("input",{class:"wide","data-k":"map",value:W().map,oninput:e=>{W().map=e.target.value.trim();put("week")}})]));
 
 /* ---------- food orders (padel; the admin turns them on for a session) ----------
@@ -334,7 +340,7 @@ function finalRanks(f,pf){const s=scores["3-0"];if(!s||num(s[0])===num(s[1]))ret
 for(let r=0;r<4;r++)for(let i=0;i<4;i++)if(mst(r+"-"+i)!=="c")return null;
 const w=num(s[0])>num(s[1])?0:1,g=x=>f.m[0][w].includes(x.n)?0:f.m[0][1-w].includes(x.n)?1:2;
 return ranks().map((x,i)=>({x,i,g:g(x),t:x.pts+(pf[x.n]||0)})).sort((a,b)=>a.g-b.g||(a.g===2?b.t-a.t:0)||a.i-b.i).map(o=>o.x)}
-function mBoard(m){m.append(h("h2",{},[h("span",{class:"live"}),"Live Scoreboard"]));const f=r4(),s0=scores["3-0"];
+function mBoard(m){m.append(h("h2",{},inPlay()?[h("span",{class:"live"}),"Live Scoreboard"]:"Scoreboard"));const f=r4(),s0=scores["3-0"];
 if(mst("3-0")==="c"&&s0[0]!==s0[1])m.append(h("div",{class:"champ"},["🏆 CHAMPIONS",h("b",{},nn(f.m[0][s0[0]>s0[1]?0:1])),h("small",{},"Final: "+s0[0]+" – "+s0[1])]));
 else m.append(h("div",{class:"card"},[h("div",{class:"ct"},["Championship",h("i",{},"Round 4 · Central Court")]),h("div",{},mst("3-0")==="u"?"Championship result not in yet. Top 4 after Round 3 play for the title.":"Championship match in progress…")]));
 const pf={};f.m.forEach((x,i)=>{if(mst("3-"+i)!=="c")return;x[0].forEach(p=>pf[p]=scores["3-"+i][0]);x[1].forEach(p=>pf[p]=scores["3-"+i][1])});
@@ -361,8 +367,11 @@ m.append(h("div",{class:"sub"},[["play","Order of Play"],["board","Scoreboard"],
 
 /* ---------- page ---------- */
 function ago(t){const d=Math.max(0,Math.round((Date.now()-t)/1000));return d<5?"just now":d<60?d+"s ago":d<3600?Math.floor(d/60)+" min ago":d<86400?Math.floor(d/3600)+" h ago":Math.floor(d/86400)+" d ago"}
+/* Players see "Live" and the last update only while a mini tournament is being played: some scores in, not all, the latest under 3 hours old.
+It follows scores alone, so other admin edits never show. */
+function inPlay(){if(tab!=="mini"||ro||!ev.mini||!lastT||Date.now()-lastT>108e5)return false;for(let r=0;r<4;r++)for(let i=0;i<4;i++)if(mst(r+"-"+i)!=="c")return true;return false}
 function paint(){const L={live:["live","Live"],wait:["wait","Connecting…"],off:["off","Offline – reconnecting"],na:["off","Not set up yet"]}[conn];
-$("stat").replaceChildren(h("span",{},[h("span",{class:"dot "+L[0]}),L[1]]),h("span",{},"Last update: "+(lastT?ago(lastT):"none yet")),h("span",{class:org?"org":""},org?"Admin":"View only"))}
+const on=inPlay();$("stat").replaceChildren(...[(on||L[0]==="off")&&h("span",{},[h("span",{class:"dot "+L[0]}),L[1]]),on&&h("span",{},"Last score: "+ago(lastT)),org&&h("span",{class:"org"},"Admin")].filter(Boolean))}
 function render(){if(picking())return;const a=document.activeElement,k=a&&a.getAttribute&&a.getAttribute("data-k");let p=null,q=null;try{p=a.selectionStart;q=a.selectionEnd}catch(e){}
 const slip=$("slip"),keep=slip&&slip.files.length?slip:null;
 const m=h("div"),kind=tab==="mini"?"mini":"week";
