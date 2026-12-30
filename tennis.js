@@ -84,7 +84,7 @@ h("button",{class:"qb",type:"button","aria-label":"Show the payment QR code full
 h("div",{},[!edit&&words,saveLink(),org&&h("button",{class:"sm",type:"button",onclick:pickQr},"Replace QR")])]),edit&&words,
 h("div",{class:"slip stack"},[h("b",{},"Send your payment slip"),
 h("select",{"data-k":"slipfor","aria-label":"Your name",value:"",disabled:none,onchange:e=>{ui.slipFor=e.target.value}},[h("option",{value:""},none?"Sign up first, then choose your name":"Choose your name"),...act.map(s=>h("option",{value:s.id,selected:ui.slipFor===s.id},s.name+(owes(s)!=null?" – "+thb(owes(s)):"")+(s.paid?" (paid)":s.slip_at?" (slip sent)":"")))]),
-h("div",{class:"sr"},[file,h("button",{class:"btn",type:"button",disabled:ui.slipBusy||none,onclick:()=>sendSlip(file)},ui.slipBusy?"Sending…":"Send slip")]),
+h("div",{class:"sr"},[file,h("button",{class:"btn",type:"button",disabled:ui.slipBusy||none,onclick:()=>sendSlip($("slip")||file)},ui.slipBusy?"Sending…":"Send slip")]),
 h("p",{class:"note"},"Only the organizer can open your slip.")])])]}
 const saveLink=()=>h("a",{class:"note",href:qrUrl(),download:"mixer-payment.jpg",target:W().qr?"_blank":null,rel:"noopener"},"Save the QR image");
 function bigQr(){const d=h("dialog",{class:"dlg"}),x=()=>{d.close();d.remove()};d.append(h("img",{src:qrUrl(),alt:"PromptPay payment QR code",style:"display:block;margin:0 auto 10px;max-height:70vh"}),h("div",{class:"row",style:"align-items:center;justify-content:space-between"},[saveLink(),h("button",{class:"btn",type:"button",onclick:x},"Close")]));document.body.append(d);d.showModal()}
